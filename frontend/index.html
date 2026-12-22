@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#FFF5DB">
+  <title>VisaPilot · 签证助手</title>
+  <link rel="icon" href="./passport.svg">
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./preview.js"></script>
+</head>
+<body>
+  <header>
+    <div class="bar">
+      <a class="logo" href="#chat" aria-label="VisaPilot 首页">
+        <svg width="43" height="43" viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m3 19 37-15-12 36-9-13-8 6 2-10Z" fill="var(--accent)"/>
+          <path d="M40 4 13 23l15 17M13 23l6 4-8 6Z" fill="#FFFCF3"/>
+          <path d="m7 27-4 4m8 6-3 3"/>
+        </svg>
+        VisaPilot
+      </a>
+      <nav aria-label="工作台">
+        <a href="#chat"><i data-i="chat"></i>对话</a>
+        <a href="#schedule"><i data-i="calendar"></i>日程</a>
+        <a href="#files"><i data-i="folder"></i>材料</a>
+        <a href="#research"><i data-i="globe"></i>调研</a>
+        <a href="#review"><i data-i="check"></i>预审</a>
+      </nav>
+      <div class="account">
+        <button class="square" data-panel="history" title="历史对话" aria-label="历史对话"><i data-i="history"></i></button>
+        <span class="divider"></span>
+        <button class="avatar" data-panel="profile" aria-label="申请人档案" title="申请人档案">
+          <svg viewBox="0 0 38 38" stroke="currentColor" fill="none" aria-hidden="true">
+            <g transform="rotate(10 19 19)">
+              <g stroke-width="3.5" stroke-linecap="round"><path d="M13 11v6m11-6v6"/></g>
+              <path d="M9 22q10 13 20 0" stroke-width="2.4" stroke-linecap="round"/>
+            </g>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+  <main>
+    <section id="chat" class="landing">
+      <div class="inner">
+        <div id="thread" hidden></div>
+        <div class="welcome">
+        <img class="mascot" src="./passport.svg" width="470" height="195" alt="">
+        <h1>下一站，想<span class="underline">去哪里<svg viewBox="0 0 146 14" preserveAspectRatio="none" aria-hidden="true"><path d="M1 10Q57-3 141 3Q151 5 141 8Q70 5 6 14Z" fill="var(--accent)"/></svg></span>？</h1>
+        <p class="intro">从准备材料到预约递签，陪你一步步办好签证。</p>
+        </div>
+        <div class="composer">
+          <textarea aria-label="对话内容" id="message" placeholder="说说你的出行计划，或问我任何签证问题…" rows="2"></textarea>
+          <div class="tools">
+            <button class="tool" data-panel="upload"><i data-i="clip"></i>添加附件</button>
+            <button class="tool" id="agents" data-panel="agents"><i data-i="at"></i><span>智能体</span></button>
+            <button class="tool" id="search" aria-pressed="false"><i data-i="globe"></i>联网搜索</button>
+            <button class="send" aria-label="发送（界面预览）" data-panel="send"><i data-i="up"></i></button>
+          </div>
+        </div>
+        <div class="prompts" aria-label="常用问题">
+          <button data-prompt="我第一次申请英国旅游签证，需要按什么流程办理？"><i data-i="route"></i>了解办理流程</button>
+          <button data-prompt="我是在读研究生，旅行由父母资助。帮我列一份签证材料清单。"><i data-i="list"></i>生成材料清单</button>
+          <button data-prompt="帮我核实这篇小红书攻略里的说法，标出官方依据。"><i data-i="cards"></i>核实签证攻略</button>
+          <button data-prompt="我想在暑假出行，帮我规划申请时间和递签日程。"><i data-i="date"></i>规划递签时间</button>
+        </div>
+      </div>
+    </section>
+    <section id="workspace" hidden>
+      <div class="eyebrow"><span>英国 · 旅游签证</span><span>示例申请</span></div>
+      <h1 id="pageTitle"></h1>
+      <div id="pageContent"></div>
+      <a class="return" href="#chat"><i data-i="chat"></i>回到对话<i data-i="right"></i></a>
+    </section>
+  </main>
+  <dialog aria-labelledby="panelTitle">
+    <div class="dialog-head"><h2 id="panelTitle"></h2><button id="close" class="square" aria-label="关闭"><i data-i="close"></i></button></div>
+    <div id="panelBody"></div>
+  </dialog>
+</body>
+</html>
