@@ -369,3 +369,7 @@ button.bubble:hover { background:#eef4f1 }
 @media(prefers-reduced-motion:reduce) {
   *,*::before,*::after { transition:none!important; animation:none!important }
 }
+
+.usage {padding:16px 22px;font-size:14px}
+.usage summary {display:flex;justify-content:space-between;align-items:center}
+.usage p {font-size:13px;margin:10px 0}

@@ -8,7 +8,9 @@ import { Daily } from './Daily.tsx'
 import { Modal } from './Shared.tsx'
 import './style.css'
 
-const pages = { daily: '研究日报', archive: '历史日报', manage: '持仓与数据源' }
+import { SearchPage } from './Search.tsx'
+
+const pages = { daily: '研究日报', search: '检索工作台', archive: '历史日报', manage: '持仓与数据源' }
 type Page = keyof typeof pages
 const route = () => location.hash.slice(1) || 'daily'
 const change = (page: string) => { location.hash = page }
@@ -64,7 +66,7 @@ function App() {
   const requestId = useRef(0)
   const locked = useRef(false)
   const archiveId = hash.startsWith('archive/') ? hash.slice(8) : ''
-  const page: Page = archiveId || hash === 'archive' ? 'archive' : hash === 'manage' ? 'manage' : 'daily'
+  const page: Page = hash==='search'||hash.startsWith('search/')?'search':archiveId || hash === 'archive' ? 'archive' : hash === 'manage' ? 'manage' : 'daily'
   useEffect(() => {
     const onHash = () => {
       window.scrollTo(0,0)
@@ -123,7 +125,7 @@ function App() {
   if (!app) return <main className="page startup"><Brand/>{error ?
     <div className="empty"><p role="alert">{error}</p><button className="secondary" onClick={() => void refresh(true)}>重新连接</button></div> : <Loading/>}</main>
 
-  const generating = writing === 'reports' || app.busy
+  const generating = writing === 'reports' || (app.busy && page!=='search')
   const disabled = !!writing || app.busy
   const report = app.latest
   const changed = report && symbols(report.holdings) !== symbols(app.holdings)
@@ -160,6 +162,7 @@ function App() {
           <p>选择希望跟踪的公司，阅读宏观政策、企业基本面、盘面和舆情四个视角的研究。</p>
           {app.holdings.length ? generationButton : <button className="primary" onClick={manage}>管理持仓 <ArrowRight size={15}/></button>}
         </div>
+        : page === 'search' ? <SearchPage app={app} id={hash.slice(7)} request={request} refresh={refresh}/>
         : page === 'archive' ? archiveId ? <ArchivedReport key={archiveId} id={archiveId}/> :
           <ArchivePage reports={app.reports} open={id => change('archive/'+id)} latest={latest}/> :
           <Manage app={app} busy={disabled} reload={() => void refresh(true)}

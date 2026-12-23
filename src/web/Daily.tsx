@@ -208,13 +208,20 @@ export function Daily({ report, manage, goBack, backToToday }: {
           </div>
           <button disabled={!report.messages.length} onClick={() => setDiscussion(true)}>查看讨论回放 <ArrowRight size={17}/></button>
         </section>
+        {report.usage && <details className="sheet usage">
+          <summary>本期用量　{report.usage.estimate===null?'费用未知':'约 ¥'+report.usage.estimate.toFixed(4)}<ChevronDown size={15}/></summary>
+          <p>模型 {report.usage.modelCalls} 次，联网补查 {report.usage.searchCalls} 次。已返回的用量为输入 {report.usage.input}、输出 {report.usage.output} tokens，其中缓存命中 {report.usage.cached}。</p>
+          <small>按旧版预算单价估算，实际费用以服务商账单为准。</small>
+        </details>}
         <section className="sheet report-stocks">
           <div className="section-head">
             <h2><Layers3 size={18}/>本期持仓</h2>
             <button className="link" onClick={manage}>管理 <ArrowRight size={14}/></button>
           </div>
           <ul>{report.holdings.map(h => <li key={h.symbol}>
-            <strong>{h.name}</strong><span>{h.symbol}</span>
+            {report.searches?.some(s=>s.issuer===h.issuerId)?
+              <a className="link" title="查看本期检索快照" href={'#search/'+report.searches.find(s=>s.issuer===h.issuerId)!.id}>{h.name} ↗</a>:
+              <strong>{h.name}</strong>}<span>{h.symbol}</span>
           </li>)}</ul>
         </section>
         <section className="sheet report-sources">
