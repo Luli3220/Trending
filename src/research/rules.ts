@@ -59,7 +59,11 @@ export function independent(role: Role, rows: Evidence[]): ReportSection {
     title = isDraft(lead.title + lead.text) ? '政策草案仍待定稿' : '核对政策范围与生效时间'
     if (isDraft(lead.title + lead.text)) caveat = '正式文件出台前，不把拟议条款计入当期销量预期。'
     const clause = rows.find(e=>e.body?.kind==='policy' && /自\d{4}年.+日起执行/.test(e.text))
-    if (clause) {
+    const comparison=rows.find(e=>e.text.startsWith('跨年对照'))
+    if (comparison) {
+      title='报废更新补贴的计算口径'
+      summary=first(comparison)
+    } else if (clause) {
       const sentence = clause.text.split('\n').find(s=>/自\d{4}年.+日起执行/.test(s))
       title = clause.title.match(/《(.+?)》/)?.[1] ?? '政策正文摘录'
       summary = sentence ?? summary
@@ -76,7 +80,8 @@ export function independent(role: Role, rows: Evidence[]): ReportSection {
     } else if (corporate.some(r=>r.body?.kind==='pdf')) {
       const count = corporate.filter(r=>r.body?.kind==='pdf').length
       title='公司披露与财务数据'
-      summary='提取了 '+count+' 份公告正文，优先核对各公司披露的口径和期间'
+      const checked=corporate.find(e=>e.text.includes('复算单月同比'))
+      summary=checked ? first(checked).replace(/第\d+页，销量合计 /,'销量 ').replace(/，上年同期 [\d,]+ 辆/,'').replace('复算单月','单月') : '提取了 '+count+' 份公告正文，优先核对各公司披露的口径和期间'
     } else if (corporate.some(r => /仅获取公告索引/.test(r.text))) {
       title = '公告索引待核对原文'
       summary = date(lead) + '，' + first(lead)
@@ -178,7 +183,7 @@ export function discuss(role: Role, history: Message[], rows: Evidence[], trigge
 
 // 可能同时收到当日行情与近一个月的披露。按材料自身的日期选题，跨日时标出各自日期。
 function liveEditorial(recent: Evidence[], input: ResearchInput) {
-  const filing = recent.find(e => e.kind === 'filing')
+  const filing = recent.find(e=>e.kind==='filing' && e.text.includes('复算单月同比')) ?? recent.find(e => e.kind === 'filing')
   const snapshots = recent.filter(e => e.kind === 'quote')
   const quote = snapshots[0]
   const preferFiling = filing && (!quote || date(filing) >= date(quote))

@@ -1,10 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
 import {DatabaseSync} from 'node:sqlite'
 import type {Evidence} from '../src/contracts.ts'
 import {DataService} from '../src/data/index.ts'
 import {listings} from '../src/data/model.ts'
 import {buildDossier,extractFacts,identity,peers,Profiles} from '../src/search/profile.ts'
+import {sales,screen} from '../src/search/audit.ts'
+import {Workspace} from '../src/server/service.ts'
 
 process.env.WC_SEARCH='0'
 process.env.WC_LLM='0'
@@ -78,4 +81,69 @@ test('A/H 持仓主动订阅两个上市地的披露和档案主题，其他市�
   assert.ok(ids('u').some(k=>k.includes('储能')))
   assert.ok(!ids('u').some(k=>k.includes('动力电池')))
   assert.ok(ids('v').some(k=>k.includes('动力电池')))
+})
+
+test('同月 A/H 快报合并，更正独立；档案品牌、政策和同行有解释，其他主体与噪音不入选',async()=>{
+  const d=await buildDossier('BYD','demo',now)
+  d.group={name:'乘用车',method:'样本',url:'',peers:['长城汽车']}
+  const news=(id:string,title:string,kind:Evidence['kind']='news'):Evidence=>({...filing(id,title),symbols:[],kind})
+  const records=[filing('a','2026年11月产销快报'),filing('b','自愿公告2026年11月产销快报',h),
+    filing('c','更正 2026年11月产销快报'),filing('d','2026年11月产销快报',listings[1]),
+    news('e','腾势发布新车型'),news('f','长城汽车发布财报'),news('g','动力电池回收规范','policy'),
+    news('i','仰望星空'),news('j','与持仓无关的天气简讯'),news('k','腾势发布新车型')]
+  const {audit,evidence}=screen(records,d,[h],now)
+  assert.deepEqual([audit.input,audit.discarded.length,audit.merged,audit.events.length],[9,2,2,5])
+  assert.ok(audit.events[0].lead.title.startsWith('更正'))
+  assert.equal(audit.events.filter(g=>g.lead.reason.startsWith('档案')).length,3)
+  assert.ok(audit.events.at(-1)?.lead.reason.includes('仅供比较'))
+  assert.ok(evidence.every(e=>e.kind!=='filing'||e.symbols[0]===h.symbol))
+  assert.equal(screen(records,d,[h],now,audit.events.map(g=>g.key)).audit.events.filter(e=>e.fresh).length,0)
+})
+
+test('旧版产销口径回归，核对累计同比并拒绝错列或无表头材料',()=>{
+  const row='产量 销量 累计同比 累计同比 合计 200 400 800 1000 -20% 300 250 900 1000 -10%'
+  const result=sales(row)!
+  assert.deepEqual([result.current,result.yoy,result.cumulative],[300,20,-10])
+  assert.equal(sales(row.replace('-10%','-9%')),undefined)
+  assert.equal(sales(row.slice(row.indexOf('合计'))),undefined)
+  const header='本月 去年同期 本年累计 去年累计 累计同比'
+  const raw='【第1页】\n产量 销量\n项目类别 '+header+' '+header+'\n合计 500,229 474,175 4,127,279 4,117,552 0.24% 500,170 480,186 4,121,914 4,182,038 -1.44%'
+  assert.equal(sales(raw.replace('本月 去年同期','去年同期 本月')),undefined)
+  const check=sales(raw)!
+  const example=readFileSync(new URL('../examples/BYD-report.md',import.meta.url),'utf8')
+  assert.ok(example.includes('同比增长 '+check.yoy+'%，累计同比 '+check.cumulative+'%'))
+})
+
+test('独立重检与建档不改写日报，移除后可回放；跨用户和模式不可见',async t=>{
+  const db=new DatabaseSync(':memory:')
+  t.after(()=>db.close())
+  const ws=new Workspace(db,'demo',{seed:false})
+  await ws.changeHolding(a.symbol,true)
+  const report=await ws.generate()
+  const found=ws.searchRun(report.searches![0].id)
+  const other=await ws.search(a.symbol,true)
+  assert.equal(other.fresh,0)
+  assert.equal(other.status,'重建')
+  assert.equal(ws.state().searches?.length,3)
+  assert.deepEqual(ws.report(report.id),report)
+  await ws.changeHolding(a.symbol,false)
+  assert.deepEqual(ws.searchRun(found.id),found)
+  await assert.rejects(ws.search(a.symbol,false))
+  assert.throws(()=>new Workspace(db,'demo',{owner:'v'}).searchRun(found.id))
+  assert.throws(()=>new Workspace(db,'live').searchRun(found.id))
+})
+
+test('跨年比较要两份同口径正式原文，引用可回查，单一索引或草案不比较',async()=>{
+  const policy=(id:string,title:string,text:string):Evidence=>({...filing(id,title),
+    kind:'policy',symbols:[],topic:'汽车以旧换新',body:{kind:'policy',text,locator:'第一条',originalLength:text.length}})
+  const old=policy('previous','2025年汽车以旧换新工作','对报废上述符合条件旧车并购买新能源乘用车的，补贴2万元；')
+  old.publishedAt='2025-01-13T00:00:00Z'
+  const next=policy('new','2026年汽车以旧换新补贴实施细则','对报废上述符合条件旧车并购买新能源乘用车的，按新车销售价格（价税合计，下同）的12%给予补贴，补贴金额最高2万元。')
+  const d=await buildDossier('BYD','demo',now)
+  const compare=(a:Evidence,b:Evidence)=>screen([a,b],d,[h],now).evidence.find(e=>e.id==='new')!
+  assert.equal(compare(old,next).relatedId,old.id)
+  assert.match(compare(old,next).text,/跨年对照/)
+  assert.ok(!compare({...old,body:undefined},next).relatedId)
+  assert.ok(!compare(old,{...next,title:next.title+'（草案）'}).relatedId)
+  assert.ok(!compare(old,{...next,body:{...next.body!,text:next.body!.text.replace('报废','转让')}}).relatedId)
 })

@@ -1,3 +1,4 @@
+import type { SearchMeta } from './search/index.ts'
 // 所有对外时间为 ISO 8601 字符串，交易日、报告日期均为北京时间 YYYY-MM-DD。
 export type Role = 'macro' | 'fundamental' | 'market' | 'sentiment'
 export type Action = 'SUPPORT' | 'CHALLENGE' | 'ASK' | 'INVITE' | 'SEARCH' | 'REVISE' | 'AGREE' | 'PASS'
@@ -10,6 +11,7 @@ export interface Security {
 export interface Evidence {
   id: string
   kind: 'policy' | 'filing' | 'quote' | 'industry' | 'community' | 'news'
+  relatedId?: string // 同口径跨年对照的上一期原件
   topic?: string
   symbols: string[] // 关联的证券，空数组表示公共行业信息
   title: string
@@ -74,6 +76,7 @@ export interface ResearchResult {
   warnings: string[]
 }
 export interface Report extends ResearchResult {
+  searches?: SearchMeta[]
   id: string
   date: string
   createdAt: string
@@ -82,6 +85,7 @@ export interface Report extends ResearchResult {
 }
 export type ReportMeta = Pick<Report, 'id' | 'date' | 'createdAt' | 'headline' | 'mode'>
 export interface AppState {
+  searches?: SearchMeta[]
   catalog: Security[]
   holdings: Security[]
   sources: SourceStatus[]

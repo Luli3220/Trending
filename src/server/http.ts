@@ -45,6 +45,12 @@ export function handler(ws: Workspace, staticRoot: string, dev?: DevServer) {
         if (req.headers.origin && req.headers.origin !== 'http://'+host) throw new AppError(403,'不允许跨站访问')
         if (req.headers['sec-fetch-site'] === 'cross-site') throw new AppError(403,'不允许跨站访问')
         if (path === '/api/state' && method === 'GET') return send(200,ws.state())
+        if (path === '/api/search' && method === 'POST') {
+          const input=await body(req)
+          return send(200,await ws.search(input.symbol,input.rebuild??false))
+        }
+        const runMatch=/^\/api\/runs\/([\da-f-]+)$/.exec(path)
+        if (runMatch && method==='GET') return send(200,ws.searchRun(runMatch[1]))
         const reportMatch = /^\/api\/reports\/([\da-f-]+)(\/export)?$/.exec(path)
         if (reportMatch && method === 'GET') {
           const r = ws.report(reportMatch[1])

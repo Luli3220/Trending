@@ -58,7 +58,8 @@ export class EvidenceDesk {
         const key = [...row.symbols].sort().join('|')
         if (!group.has(key)) group.set(key, row)
       }
-      return [...new Set([...group.values(), ...rows])].slice(0,
+      const paired=rows.filter(e=>e.relatedId || rows.some(r=>r.relatedId===e.id))
+      return [...new Set([...paired,...group.values(), ...rows])].slice(0,
         kind === 'community' ? 20 : kind === 'filing' ? 25 : 6)
     })
   }

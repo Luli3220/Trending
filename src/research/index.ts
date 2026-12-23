@@ -34,7 +34,9 @@ function parseSpeech(data: unknown, rows: Evidence[], role: Role, initial: boole
   const v = object(data)
   const allowed = new Set(ids(rows))
   if (!Array.isArray(v.evidenceIds) || v.evidenceIds.some(id => !allowed.has(id))) throw Error('引用无效')
-  const msg: Speech = { summary: field(v.summary, 90), full: field(v.full, 680), evidenceIds: unique(v.evidenceIds) }
+  const paired=rows.filter(e=>v.evidenceIds instanceof Array && v.evidenceIds.includes(e.id))
+    .flatMap(e=>e.relatedId && allowed.has(e.relatedId)?[e.relatedId]:[])
+  const msg: Speech = { summary: field(v.summary, 90), full: field(v.full, 680), evidenceIds: unique([...v.evidenceIds,...paired]) }
   if (initial || v.action === 'REVISE' || v.action === 'SUPPORT') {
     if (!msg.evidenceIds.length) throw Error('缺少证据')
   }

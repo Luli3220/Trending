@@ -1,3 +1,4 @@
+import { SearchDesk } from '../search/index.ts'
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { AppState, Report, ReportMeta, SourceMode } from '../contracts.ts'
@@ -43,6 +44,7 @@ export class Workspace {
   private mode: SourceMode
   private scheduleKey: string
   private data: DataService
+  private desk: SearchDesk
   private busy = false
   private clock: () => Date
   private research: typeof runResearch
@@ -61,6 +63,7 @@ export class Workspace {
     this.research = options.research ?? runResearch
     db.exec(schema)
     this.data = new DataService(db, mode, { now: () => this.clock().getTime() })
+    this.desk=new SearchDesk(db,mode,this.owner,this.data,this.clock)
     const created = db.prepare('INSERT OR IGNORE INTO app_users VALUES (?)').run(this.owner)
     if (created.changes && (options.seed ?? mode === 'demo')) {
       for (const symbol of ['002594.SZ','02015.HK','09866.HK']) this.data.add(this.owner, symbol)
@@ -91,9 +94,27 @@ export class Workspace {
     if (adding) {
       this.data.add(this.owner, symbol)
       // live 不阻塞界面，采集与研究共用同一轮异步请求。
-      if (this.mode === 'demo') await this.collect()
-      else void this.collect().catch(() => console.warn('部分来源尚未更新'))
+      const run=this.desk.run('添加持仓',this.data.catalog().find(s=>s.symbol===symbol)!.issuerId)
+      if (this.mode === 'demo') await run
+      else void run.catch(() => console.warn('部分来源尚未更新'))
     } else this.data.remove(this.owner, symbol)
+  }
+
+  searchRun(id:string) {
+    const run=this.desk.open(id)
+    if(!run) throw new AppError(404,'没有这轮检索记录')
+    return run
+  }
+
+  async search(symbol:unknown,rebuild:unknown) {
+    if(this.busy) throw new AppError(409,'研究中，请稍后重试')
+    const stock=this.data.holdings(this.owner).find(h=>h.symbol===symbol)
+    if(!stock || typeof rebuild!=='boolean') throw new AppError(400,'请选择已添加的持仓')
+    this.busy=true
+    try {
+      const {runs}=await this.desk.run('手动检索',stock.issuerId,rebuild)
+      return this.searchRun(runs[0].id)
+    } finally { this.busy=false }
   }
 
   report(id: string): Report {
@@ -107,7 +128,7 @@ export class Workspace {
     const reports = this.db.prepare('SELECT id,date,createdAt,headline,mode FROM app_reports WHERE owner=? AND mode=? ORDER BY date DESC')
       .all(this.owner,this.mode) as unknown as ReportMeta[]
     return {
-      catalog:this.data.catalog(), holdings:this.data.holdings(this.owner),
+      searches:this.desk.history(), catalog:this.data.catalog(), holdings:this.data.holdings(this.owner),
       sources:this.data.sources(this.owner), schedule:this.schedule(), busy:this.busy,
       modelEnabled:modelEnabled(), reports, mode:this.mode,
       latest:reports[0] ? this.report(reports[0].id) : null,
@@ -115,7 +136,7 @@ export class Workspace {
   }
 
   private collect() {
-    return this.data.collectDue()
+    return this.desk.collect(this.data.holdings(this.owner))
   }
 
   private forDay(date: string) {
@@ -130,9 +151,8 @@ export class Workspace {
     this.busy = true
     const { date } = cnTime(this.clock())
     try {
-      await this.collect()
+      const {runs,evidence}=await this.desk.run('生成日报')
       const sources = this.data.sources(this.owner)
-      const evidence = this.data.evidence(this.owner)
       if (!evidence.length) throw new AppError(503,'当前没有可用材料，请查看数据源状态后重试')
       await planIntervals(this.db,sources,(id,min,reason) => this.data.applyCadence(id,min,reason))
       const result = await this.research({ date, holdings, evidence, mode:this.mode })
@@ -148,7 +168,7 @@ export class Workspace {
       }
       const id = String(this.forDay(date)?.id ?? randomUUID())
       const report: Report = {
-        ...result, id, date, mode:this.mode, createdAt:this.clock().toISOString(), holdings,
+        ...result, searches:runs, id, date, mode:this.mode, createdAt:this.clock().toISOString(), holdings,
       }
       // 生成成功后单次提交，失败不会清空已有的日报。
       this.db.prepare(`INSERT INTO app_reports(id,owner,mode,date,createdAt,headline,body)
