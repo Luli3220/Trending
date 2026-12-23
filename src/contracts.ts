@@ -10,6 +10,7 @@ export interface Security {
 export interface Evidence {
   id: string
   kind: 'policy' | 'filing' | 'quote' | 'industry' | 'community' | 'news'
+  topic?: string
   symbols: string[] // 关联的证券，空数组表示公共行业信息
   title: string
   text: string

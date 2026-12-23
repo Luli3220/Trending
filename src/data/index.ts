@@ -85,9 +85,13 @@ export class DataService {
       .all(userId).map(row => toPublic(resolve(String(row.symbol))))
   }
 
-  add(userId: string, symbol: string): void {
+  add(userId: string, symbol: string, topic?: string): void {
     const stock = resolve(symbol)
-    const needs = requirements(stock, this.mode)
+    const needs = requirements(stock, this.mode, topic)
+    const refs=this.db.prepare('SELECT task FROM data_refs JOIN data_tasks ON task=id WHERE owner=? AND symbol=? AND mode=?')
+      .all(userId,symbol,this.mode)
+    const current=new Set(refs.map(r=>r.task))
+    if (current.size===needs.length && needs.every(n=>current.has(key(n)))) return
     this.atomic(() => {
       this.db.prepare('INSERT OR IGNORE INTO data_holdings VALUES (?,?)').run(userId, symbol)
       this.db.prepare(`DELETE FROM data_refs WHERE owner=? AND symbol=? AND task IN
@@ -108,6 +112,12 @@ export class DataService {
       this.db.exec(`UPDATE data_tasks SET lease=NULL,expires=NULL WHERE lease IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM data_refs WHERE task=data_tasks.id)`)
     })
+  }
+
+  refresh(user:string,symbol:string) {
+    // 手动重查只提前该持仓的正常任务，不绕过限流、失败退避或在途租约。
+    this.db.prepare("UPDATE data_tasks SET due=? WHERE mode=? AND lease IS NULL AND status='ok' "+
+      "AND id IN (SELECT task FROM data_refs WHERE owner=? AND symbol=?)").run(this.now(),this.mode,user,symbol)
   }
 
   private candidates(need: DataRequirement) {
@@ -136,7 +146,7 @@ export class DataService {
     })
   }
 
-  evidence(userId: string): Evidence[] {
+  evidence(userId: string, raw=false): Evidence[] {
     // Preserve relevant headlines from earlier polls even if the newest page has moved on.
     const since = iso(this.now() - 1440 * minute)
     const rows = this.db.prepare(`SELECT i.task,i.content FROM data_items i
@@ -146,10 +156,12 @@ export class DataService {
       AND EXISTS (SELECT 1 FROM data_refs r WHERE r.task=t.id AND r.owner=?)
       ORDER BY t.rowid,i.rowid`).all(this.mode, since, userId)
     const disabled = new Set(this.sources(userId).filter(s => s.state === 'unsupported').map(s => s.id))
-    return rows.filter(r => !disabled.has(String(r.task))).map(r => JSON.parse(String(r.content)) as Evidence)
+    const items=rows.filter(r => !disabled.has(String(r.task))).map(r => JSON.parse(String(r.content)) as Evidence)
       .filter(e => e.body?.kind !== 'post' || Date.parse(e.publishedAt) >= this.now()-7*86400_000)
+    if (raw) return items
+    return [...new Map(items.map(e=>[e.url??[e.kind,e.symbols,e.title,e.text,e.publishedAt].join('|'),e])).values()]
       .filter(e => e.kind !== 'news' || e.mode !== 'live' ||
-        (e.publishedAt >= since && (e.source !== '新浪财经快讯' || Boolean(industryHeadline(e.text)))))
+        (e.publishedAt >= since && (!['新浪财经快讯','东财快讯'].includes(e.source) || Boolean(industryHeadline(e.title)))))
   }
 
   applyCadence(id: string, minutes: number, reason: string): void {
@@ -229,6 +241,7 @@ export class DataService {
     const items: Evidence[] = rows.map(r => ({
       ...r, id: digest([t.id, r.url, r.title, r.text, ...(r.body ? [r.body.text] : []),
         need.dataset === 'industry' && this.mode === 'live' ? null : r.publishedAt]), kind: need.dataset,
+      ...(need.scope==='topic'?{topic:need.subject}:{}),
       symbols: need.scope === 'security' ? [need.subject] : [], source, mode: this.mode, fetchedAt: iso(now),
     }))
     // Observe meaningful changes in content, never the changing retrieval timestamp.

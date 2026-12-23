@@ -36,7 +36,7 @@ export function resolve(symbol: string): Listing {
   return match
 }
 
-export function requirements(stock: Listing, mode: SourceMode): DataRequirement[] {
+export function requirements(stock: Listing, mode: SourceMode, topic?:string): DataRequirement[] {
   const own = (dataset: Kind, variant: string): DataRequirement =>
     ({ dataset, variant, mode, scope: 'security', subject: stock.symbol })
   const needs = [own('filing', 'listing'), own('quote', 'local.close'), own('community', 'attention')]
@@ -47,6 +47,18 @@ export function requirements(stock: Listing, mode: SourceMode): DataRequirement[
       { dataset: 'industry', scope: 'industry', subject: industry, variant: 'monthly.narrow.retail', mode },
       { dataset: 'news', scope: 'industry', subject: industry, variant: 'brief', mode },
     )
+  }
+  if (mode==='live') {
+    const stream=needs.find(n=>n.dataset==='news')!
+    stream.variant='stream'
+    needs.push({...stream,variant:'eastmoney'})
+    // 同一发行人的其他上市地只订阅披露，不能把另一市场的行情算作持仓。
+    const primary=needs.find(n=>n.dataset==='filing')!
+    for (const other of listings.filter(l=>l.issuerId===stock.issuerId)) {
+      if (other.symbol!==stock.symbol) needs.push({...primary,subject:other.symbol})
+      needs.push({...primary,subject:other.symbol,variant:'eastmoney'})
+    }
+    if (topic && topic!=='汽车以旧换新') needs.push({dataset:'policy',subject:topic,scope:'topic',mode,variant:'national'})
   }
   return needs
 }

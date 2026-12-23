@@ -57,7 +57,7 @@ const compact = (s:string) => s.replace(/\s/g,'')
 const heading = /^(第[一二三四五六七八九十百〇零\d]+条|（[一二三四五六七八九十百\d]+）)\s*/
 const dateClause = /自(?:\d{4}年\d{1,2}月\d{1,2}日|发布之日|公布之日)起(?:正式)?(?:施行|实施|执行|生效)/
 const amount = /\d+(?:\.\d+)?\s*(?:%|％|万元|元)/
-const topic = /汽车|乘用车|燃油车|新能源车|购车/
+const topic = /汽车|乘用车|燃油车|新能源车|购车|动力电池|储能|光伏|轨道交通|自动驾驶|充电设施/
 
 // 保留完整原句，先给执行日期与两类补贴标准，再带上资格条件。不得从成文日推断执行日。
 function excerpt(lines: string[], header:string) {
@@ -77,6 +77,9 @@ function excerpt(lines: string[], header:string) {
     selected.add(next)
   }
   for (const e of entries) for (const s of e.parts) if (dateClause.test(s)) add(e.label,s)
+  for (const e of entries) for (const s of e.parts) {
+    if (/申报主体|本通知适用于|本办法适用于|适用对象/.test(s)) add(e.label,s)
+  }
   const relevant = entries.filter(e => topic.test(e.line) && e.parts.some(s=>s.includes('。')))
   for (const e of relevant) for (const s of e.parts) if (amount.test(s) && topic.test(s)) add(e.label,s)
   for (const e of relevant) for (const s of e.parts) {

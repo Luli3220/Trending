@@ -43,11 +43,11 @@ const get = async (url: string, signal: AbortSignal, body?: URLSearchParams, enc
     result += decoder.decode(chunk.value, { stream:true })
   }
 }
-const json = async (url: string, signal: AbortSignal, body?: URLSearchParams): Promise<unknown> =>
+export const json = async (url: string, signal: AbortSignal, body?: URLSearchParams): Promise<unknown> =>
   JSON.parse(await get(url, signal, body))
 const adapter = (name: string, kind: Kind, fetch: DataProvider['fetch']): DataProvider =>
   ({ name, supports: n => n.mode === 'live' && n.dataset === kind &&
-      (kind !== 'community' || n.variant === 'attention'), fetch })
+      n.variant !== 'eastmoney' && (kind !== 'community' || n.variant === 'attention'), fetch })
 
 // 不让紧随财报的股份变动表挤掉经营数据。最多额外保留一份财报和一份产销或交付公告。
 export function selectFilings(rows:Material[]) {
@@ -59,15 +59,16 @@ export function selectFilings(rows:Material[]) {
   return chosen
 }
 
-const announcements = adapter('巨潮资讯', 'filing', async (need, now, signal) => {
-  const stock = resolve(need.subject)
+export async function disclosures(symbol:string, now:number, signal:AbortSignal, annual=false) {
+  const stock = resolve(symbol)
   const code = stock.symbol.split('.')[0]!
   const form = new URLSearchParams({
     pageNum: '1', pageSize: '30', tabName: 'fulltext',
     column: stock.symbol.endsWith('.HK') ? 'hke' : 'szse',
     stock: code + ',' + stock.orgId,
-    seDate: dateCN(now - 30 * 86400_000) + '~' + dateCN(now), isHLtitle:'true',
+    seDate: dateCN(now - (annual ? 420 : 30) * 86400_000) + '~' + dateCN(now), isHLtitle:'true',
   })
+  if (annual && !symbol.endsWith('.HK')) form.set('category','category_bndbg_szsh;category_ndbg_szsh')
   const data = obj(await json('https://www.cninfo.com.cn/new/hisAnnouncement/query',signal,form))
   if (data.announcements === null && Number(data.totalAnnouncement) === 0) return []
   const rows = list(data.announcements)
@@ -81,19 +82,22 @@ const announcements = adapter('巨潮资讯', 'filing', async (need, now, signal
       publishedAt: stamp(row.announcementTime), url: 'https://static.cninfo.com.cn/' + path })
   }
   if (rows.length && !out.length) throw Error('no matching documents')
-  return selectFilings(out)
-})
+  return out
+}
 
-const policy = adapter('国务院政策文件库','policy',async (need, now, signal) => {
-  const qs = new URLSearchParams({ t:'zhengcelibrary', q:need.subject, sort:'pubtime', p:'0', n:'20' })
+const announcements = adapter('巨潮资讯','filing',async (need,now,signal) =>
+  selectFilings(await disclosures(need.subject,now,signal)))
+
+async function policyPage(subject:string,now:number,signal:AbortSignal) {
+  const qs = new URLSearchParams({ t:'zhengcelibrary', q:subject, sort:'pubtime', p:'0', n:'20' })
   const data = obj(await json('https://sousuo.www.gov.cn/search-gov/data?' + qs,signal))
   const result = obj(obj(obj(data.searchVO).catMap).bumenfile).listVO
   const rows = list(Array.isArray(result) ? result : obj(result).list)
   const out: Material[] = []
   for (const row of rows) {
     const title = clean(row.title)
-    if (!/汽车|乘用车|车辆|以旧换新/.test(title)) continue
-    if (Number(row.ptime) < now - 365 * 86400_000) continue
+    if (subject === '汽车以旧换新' ? !/汽车|乘用车|车辆|以旧换新/.test(title) : !title.includes(subject)) continue
+    if (Number(row.ptime) < now - 760 * 86400_000) continue
     let url: URL
     try { url = new URL(String(row.url)) } catch { continue }
     if (!url.hostname.endsWith('.gov.cn') || url.username || url.password || url.port || !/^https?:$/.test(url.protocol)) continue
@@ -102,9 +106,21 @@ const policy = adapter('国务院政策文件库','policy',async (need, now, sig
     const prefix = now - Date.parse(publishedAt) > 7 * 86400_000 ? '背景文件 · ' : ''
     out.push({ title:prefix+title, text: '政策库于 ' + dateCN(Date.parse(publishedAt))
       + ' 收录《' + title + '》。索引只证明收录，适用对象和生效日期待查原文。', url:url.href, publishedAt })
-    if (out.length === 3) break
   }
   return out
+}
+
+const policy = adapter('国务院政策文件库','policy',async (need, now, signal) => {
+  const out=await policyPage(need.subject,now,signal)
+  const recent=out.filter(r=>Date.parse(r.publishedAt)>=now-365*86400_000).slice(0,3)
+  const year=recent.map(r=>r.title.match(/(20\d\d)年汽车以旧换新补贴实施细则/)?.[1]).find(Boolean)
+  if(year && need.subject==='汽车以旧换新'){
+    const query=(Number(year)-1)+'年汽车以旧换新'
+    const candidates=await policyPage(query,now,AbortSignal.any([signal,AbortSignal.timeout(3000)])).catch(()=>[])
+    const previous=candidates.find(r=>/工作|实施细则/.test(r.title))
+    if (previous && !recent.some(r=>r.url===previous.url)) recent.push(previous)
+  }
+  return recent
 })
 
 // An unrelated Q&A can mention automotive work in a business description below the
@@ -118,13 +134,13 @@ export function industryHeadline(text: string): string | undefined {
   return lead.slice(0,80)
 }
 
-const news = adapter('新浪财经快讯','news',async (_need, now, signal) => {
+const news = adapter('新浪财经快讯','news',async (need, now, signal) => {
   const data = obj(await json('https://zhibo.sina.com.cn/api/zhibo/feed?page=1&page_size=50&zhibo_id=152&tag_id=0&dire=f&dpc=1',signal))
   const rows = list(obj(obj(obj(data.result).data).feed).list)
   const out: Material[] = []
   for (const row of rows) {
     const text = clean(row.rich_text,380)
-    const title = industryHeadline(text)
+    const title = need.variant === 'stream' ? headline(text) : industryHeadline(text)
     if (!title || !/^\d+$/.test(String(row.id))) continue
     const time = clean(row.create_time)
     if (!/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(time)) continue
@@ -133,7 +149,7 @@ const news = adapter('新浪财经快讯','news',async (_need, now, signal) => {
     if (age < 0 || age > 86_400_000) continue
     out.push({ title, text, publishedAt,
       url:'https://finance.sina.com.cn/7x24/notification.shtml?docid='+String(row.id) })
-    if (out.length === 3) break
+    if (need.variant !== 'stream' && out.length === 3) break
   }
   return out
 })
@@ -207,8 +223,48 @@ export function liveProviders(): DataProvider[] {
     supports: n => n.mode === 'live' && n.dataset === 'community' && n.variant === 'posts',
     fetch: (n,now,signal) => collectPosts(n.subject,now,signal),
   }
-  const fixed = [announcements,policy,quote,news,posts]
+  const fixed = [announcements,policy,quote,news,posts,eastNews,eastNotices]
   if (!process.env.AKTOOLS_URL) return fixed
   try { return [...fixed,...aktools(process.env.AKTOOLS_URL)] }
   catch { return fixed }
+}
+
+function headline(text:string) {
+  return /^【([^】]+)】/.exec(text)?.[1]?.slice(0,100) || text.split(/[。！？]/)[0].slice(0,80)
+}
+
+const eastNews:DataProvider = {
+  name:'东财快讯',
+  supports:n=>n.mode==='live' && n.dataset==='news' && n.variant==='eastmoney',
+  async fetch(_need,now,signal) {
+    const data=obj(await json('https://np-weblist.eastmoney.com/comm/web/getFastNewsList?client=web&biz=web_724&fastColumn=102&pageSize=50&sortEnd=&req_trace=',signal))
+    return list(obj(data.data).fastNewsList).slice(0,50).flatMap(row=>{
+      const at=Date.parse(clean(row.showTime).replace(' ','T')+'+08:00')
+      const title=clean(row.title)
+      if (!title || !/^\d+$/.test(String(row.code)) || !(at<=now && at>=now-86400_000)) return []
+      return [{title,text:clean(row.summary,380)||title,publishedAt:new Date(at).toISOString(),
+        url:'https://finance.eastmoney.com/a/'+row.code+'.html'}]
+    })
+  },
+}
+
+const eastNotices:DataProvider = {
+  name:'东财公告',
+  supports:n=>n.mode==='live' && n.dataset==='filing' && n.variant==='eastmoney',
+  async fetch(need,now,signal) {
+    const stock=resolve(need.subject)
+    const code=stock.symbol.split('.')[0]
+    const q=new URLSearchParams({sr:'-1',page_size:'30',page_index:'1',client_source:'web',
+      stock_list:code,ann_type:stock.symbol.endsWith('.HK')?'H':'A'})
+    const data=obj(await json('https://np-anotice-stock.eastmoney.com/api/security/ann?'+q,signal))
+    return list(obj(data.data).list).flatMap(row=>{
+      const date=clean(row.notice_date).slice(0,10)
+      const title=clean(row.title)
+      if (!title || !/^AN\d+$/.test(String(row.art_code)) || !list(row.codes).some(v=>v.stock_code===code)
+          || !/^\d{4}-\d\d-\d\d$/.test(date) || date<dateCN(now-30*86400_000) || date>dateCN(now)) return []
+      return [{title,text:stock.name+'公告索引《'+title+'》，具体内容待核对原件。',
+        publishedAt:new Date(date+'T00:00:00+08:00').toISOString(),
+        url:'https://data.eastmoney.com/notices/detail/'+code+'/'+row.art_code+'.html'}]
+    })
+  },
 }

@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { DataService } from '../src/data/index.ts'
 import { demo } from '../src/data/demo.ts'
 import { key, listings, requirements } from '../src/data/model.ts'
-import { liveProviders, TooManyRequests } from '../src/data/live.ts'
+import { industryHeadline, liveProviders, TooManyRequests } from '../src/data/live.ts'
 import type { DataProvider } from '../src/data/index.ts'
 
 const a = '002594.SZ', h = '01211.HK'
@@ -181,9 +181,16 @@ test('公开接口字段与来源限定，政策背景、公告代码、收盘�
     const u = new URL(String(src))
     assert.equal(init?.redirect,'error')
     if (u.hostname==='www.cninfo.com.cn') {
-      const row = { secCode:'002594',orgId:'gshk0001211',announcementTitle:'<b>经营</b>公告',
+      const row = { secCode:(init?.body as URLSearchParams).get('stock')!.split(',')[0],orgId:'gshk0001211',announcementTitle:'<b>经营</b>公告',
         announcementTime:start,adjunctUrl:'finalpage/2026-12-23/1234.PDF' }
       return Response.json({ announcements:[{ ...row,secCode:'600104' },{ ...row,adjunctUrl:'https://fake' },row] })
+    }
+    if (u.hostname==='np-anotice-stock.eastmoney.com') {
+      const stock_code=u.searchParams.get('stock_list')
+      return Response.json({data:{list:[{codes:[{stock_code}],art_code:'AN123',notice_date:'2026-12-23',title:'企业公告'}]}})
+    }
+    if (u.hostname==='np-weblist.eastmoney.com') {
+      return Response.json({data:{fastNewsList:[{title:'乘用车零售更新',summary:'行业动态',showTime:'2026-12-23 15:00:00',code:12345}]}})
     }
     if (u.hostname==='sousuo.www.gov.cn') {
       const row = { title:'<em>汽车</em>置换政策',url:'http://www.gov.cn/a',ptime:start-86400_000*90 }
@@ -209,6 +216,12 @@ test('公开接口字段与来源限定，政策背景、公告代码、收盘�
   for (const n of requirements(listings[0]!, 'live')) {
     if (n.dataset==='industry' || n.dataset==='community') continue
     const rows = await scoped.find(p=>p.supports(n))!.fetch(n,start,new AbortController().signal)
+    if(n.variant==='stream'){
+      assert.equal(rows.length,4)
+      const filtered=rows.filter(row=>industryHeadline(row.title))
+      assert.deepEqual(filtered.map(r=>r.title),['乘用车零售更新'])
+      continue
+    }
     assert.equal(rows.length,1)
     if (n.dataset==='quote') assert.equal(rows[0]?.publishedAt,'2026-12-23T07:00:00.000Z')
     if (n.dataset==='news') assert.equal(rows[0]?.title,'乘用车零售更新')
