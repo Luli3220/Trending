@@ -1,3 +1,4 @@
+import { measure } from './usage.ts'
 import { SearchDesk } from '../search/index.ts'
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
@@ -154,8 +155,11 @@ export class Workspace {
       const {runs,evidence}=await this.desk.run('生成日报')
       const sources = this.data.sources(this.owner)
       if (!evidence.length) throw new AppError(503,'当前没有可用材料，请查看数据源状态后重试')
-      await planIntervals(this.db,sources,(id,min,reason) => this.data.applyCadence(id,min,reason))
-      const result = await this.research({ date, holdings, evidence, mode:this.mode })
+      const {result,usage}=await measure(async usage=>{
+        await planIntervals(this.db,sources,(id,min,reason) => this.data.applyCadence(id,min,reason))
+        const result=await this.research({date,holdings,evidence,mode:this.mode})
+        return {result,usage}
+      })
       if (this.mode==='live') checkReport(result,date,holdings)
       const indexes = evidence.filter(e=>e.mode==='live' && !e.body && ['filing','policy'].includes(e.kind))
       if (indexes.length) result.warnings.push(indexes.length+' 份公告或政策未取得可用正文，只保留索引和原文链接。')
@@ -168,7 +172,7 @@ export class Workspace {
       }
       const id = String(this.forDay(date)?.id ?? randomUUID())
       const report: Report = {
-        ...result, searches:runs, id, date, mode:this.mode, createdAt:this.clock().toISOString(), holdings,
+        ...result, usage, searches:runs, id, date, mode:this.mode, createdAt:this.clock().toISOString(), holdings,
       }
       // 生成成功后单次提交，失败不会清空已有的日报。
       this.db.prepare(`INSERT INTO app_reports(id,owner,mode,date,createdAt,headline,body)

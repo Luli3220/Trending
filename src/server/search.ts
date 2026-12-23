@@ -1,3 +1,4 @@
+import { searchReceipt } from './usage.ts'
 import { createHash } from 'node:crypto'
 import type { Evidence } from '../contracts.ts'
 
@@ -8,13 +9,17 @@ export function searchEnabled(): boolean {
 
 export async function webSearch(query: string): Promise<Evidence[]> {
   if (!searchEnabled() || !query.trim()) return []
-  const res = await fetch('https://api.deepseek.com/v1/tools/search', {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(12_000),
-    headers: { Authorization: 'Bearer ' + process.env.DEEPSEEK_API_KEY!.trim(), 'Content-Type':'application/json' },
-    body: JSON.stringify({ query: query.trim().slice(0,180), count: 4, need_content:false }),
-  })
-  if (!res.ok) throw Error('外部检索暂不可用')
-  const body = await res.json() as { results?: unknown[] }
+  const body = await (async()=>{
+    const res = await fetch('https://api.deepseek.com/v1/tools/search', {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(12_000),
+      headers: { Authorization: 'Bearer ' + process.env.DEEPSEEK_API_KEY!.trim(), 'Content-Type':'application/json' },
+      body: JSON.stringify({ query: query.trim().slice(0,180), count: 4, need_content:false }),
+    })
+    if (!res.ok) throw Error('外部检索暂不可用')
+    const body = await res.json() as { results?: unknown[] }
+    searchReceipt(Array.isArray(body?.results)?body.results.length:undefined)
+    return body
+  })().catch(error=>{ searchReceipt(); throw error })
   const rows = new Map<string,Evidence>()
   const now = new Date()
   for (const r of Array.isArray(body.results) ? body.results : []) {

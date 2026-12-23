@@ -24,5 +24,10 @@ export function markdown(r: Report) {
   }
   lines.push('',...r.warnings.map(w=>'> ' + plain(w)),'',
     '生成方式 · '+({rules:'本地规则',llm:'模型研究',mixed:'模型与规则结合'}[r.engine]),'')
+  if(r.usage) {
+    const u=r.usage
+    lines.push('模型 '+u.modelCalls+' 次，联网补查 '+u.searchCalls+' 次。输入 '+u.input+'，输出 '+u.output+' tokens。'+
+      (u.estimate===null?'未能估价。':'按旧版预算单价估算约 ¥'+u.estimate.toFixed(4)+'，以实际账单为准。'),'')
+  }
   return lines.join('\n')
 }

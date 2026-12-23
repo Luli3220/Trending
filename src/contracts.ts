@@ -1,3 +1,4 @@
+import type { Usage } from './server/usage.ts'
 import type { SearchMeta } from './search/index.ts'
 // 所有对外时间为 ISO 8601 字符串，交易日、报告日期均为北京时间 YYYY-MM-DD。
 export type Role = 'macro' | 'fundamental' | 'market' | 'sentiment'
@@ -76,6 +77,7 @@ export interface ResearchResult {
   warnings: string[]
 }
 export interface Report extends ResearchResult {
+  usage?: Usage
   searches?: SearchMeta[]
   id: string
   date: string
