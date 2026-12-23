@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>望潮 · Search 工作台</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="icon" href="data:,">
+<script defer src="/ui.js"></script>
+</head>
+<body>
+<header class="wide flex"><button class="brand" data-do="home" aria-label="望潮首页"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="var(--accent)"/><circle cx="24.5" cy="13.4" r="5.5" fill="#ffe0a1"/><path d="M6 23Q12 16.5 20 21T34 19M6 29Q12 22.5 20 27T34 25" stroke="#ecfffb" stroke-linecap="round" stroke-width="2.9" fill="none"/></svg>望潮</button>
+<nav class="nav" id="nav"></nav>
+<div class="tools flex push"><button id="model" data-do="engine" class="link"></button><button data-do="add" class="btn" id="add">＋ 添加持仓</button></div></header>
+<main class="wide">
+<section class="hero">
+<div id="scene" aria-hidden="true"><svg viewBox="0 0 1140 200" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+<defs>
+ <linearGradient id="sky" x2="0.8" y2="0.7"><stop stop-color="#e8edf5"/><stop offset=".75" stop-color="#e0e8f7"/><stop offset="1" stop-color="#f2f2f9"/></linearGradient>
+ <linearGradient id="ocean" x2="0.2" y2="1"><stop stop-color="#dae4f6"/><stop offset="1" stop-color="#96b0de"/></linearGradient>
+ <linearGradient id="wave" x2=".7" y2=".6"><stop stop-color="#c2d6f1"/><stop offset="1" stop-color="#7793cc"/></linearGradient>
+ <linearGradient id="near" x2=".4" y2=".9"><stop stop-color="#97b1de"/><stop offset="1" stop-color="#617bb6"/></linearGradient>
+ <linearGradient id="b" x2="1" y2=".7"><stop stop-color="#94afe2"/><stop offset="1" stop-color="#506da6"/></linearGradient>
+ <linearGradient id="tower"><stop stop-color="#f6f9ff"/><stop offset=".46" stop-color="#ffffff"/><stop offset=".95" stop-color="#b6c9e9"/></linearGradient>
+ <linearGradient id="sun" x2=".5" y2="1"><stop stop-color="#fff1bd"/><stop offset=".8" stop-color="#ffca8a"/><stop offset="1" stop-color="#f6b181"/></linearGradient>
+ <radialGradient id="dawn"><stop stop-color="#ffe9c9"/><stop offset="1" stop-color="#fff2d800"/></radialGradient>
+ <filter id="raised" x="-50%" y="-90%" width="200%" height="280%" color-interpolation-filters="sRGB">
+  <feDropShadow dx="-2.4" dy="-2.4" stdDeviation="2.7" flood-color="#ffffff" flood-opacity=".95"/>
+  <feDropShadow dx="4" dy="5" stdDeviation="4" flood-color="#566e9c" flood-opacity=".28"/>
+ </filter>
+ <filter id="little" x="-50%" y="-110%" width="200%" height="350%" color-interpolation-filters="sRGB"><feDropShadow dx="2" dy="3" stdDeviation="2.2" flood-color="#5b77b5" flood-opacity=".32"/></filter>
+ <filter id="cut" x="-10%" y="-55%" width="120%" height="210%" color-interpolation-filters="sRGB"><feDropShadow dx="1" dy="-3" stdDeviation="4" flood-color="#526da7" flood-opacity=".21"/></filter>
+ <g id="cloud" fill="#f4f8ff" stroke="white" stroke-width="1.6" stroke-linejoin="round">
+  <path d="M0 0C-9 0 -9 -11 0 -11H8C10 -23 21 -29 32 -24C39 -49 80 -49 84 -18C97 -24 108 -16 108 -9H116C125 -9 125 0 116 0Z"/>
+ </g>
+ <path id="gull" d="M0 0Q9 -1 14 6Q17 -2 28 -5" fill="none" stroke="#6a83b3" stroke-linecap="round" stroke-width="3.4"/>
+</defs>
+<path d="M0 0H1140V200H0Z" fill="url(#sky)"/>
+<ellipse cx="810" cy="84" rx="216" ry="140" fill="url(#dawn)"/>
+<g filter="url(#raised)"><circle cx="809" cy="83" r="44" fill="url(#sun)" stroke="#fff3d4" stroke-width="2"/></g>
+<use href="#cloud" transform="translate(548 84) scale(.66)" filter="url(#little)" opacity=".9"/>
+<use href="#cloud" transform="translate(1031 55) scale(.65)" filter="url(#little)"/>
+<g filter="url(#little)"><use href="#gull" transform="translate(660 57) scale(.76)"/><use href="#gull" transform="translate(695 40) scale(.93)"/><use href="#gull" transform="translate(717 65) scale(.54)"/></g>
+<path fill="#d7e1f3" stroke="#fbfcff" stroke-width="1.8" filter="url(#cut)" d="M370 66Q427 38 491 76T601 96Q655 70 722 102T866 109Q941 78 1001 102Q1048 92 1075 73Q1110 52 1160 73V203H370Z"/>
+<path fill="#bdcfed" stroke="#f0f6ff" stroke-width="1.6" filter="url(#cut)" d="M372 72Q426 51 508 96Q552 115 598 110T683 117Q777 132 862 110Q913 97 953 114Q1070 107 1147 52V215H375Z"/>
+<path fill="url(#ocean)" stroke="#f7faff" stroke-width="2" d="M375 123H1150V212H375Z"/>
+<g stroke="#fff9e8" stroke-width="3" stroke-linecap="round" opacity=".95">
+ <path d="M771 128h69m6 0h7m-62 8h36m-22 7h33m-65 -1h13m7 9h27m-2 7h15"/>
+</g>
+<g filter="url(#little)">
+ <path d="M713 145l17 -32v32Z M734 118v27h13Z" fill="#fff" stroke="white" stroke-linejoin="round"/>
+ <path d="M710 149h40q-5 9 -14 9h-13q-8 0 -13 -9" fill="#627eb6"/>
+</g>
+<g transform="translate(967 133)" filter="url(#raised)">
+ <path d="M-19 0L-11 -73H11L19 0Z" fill="url(#tower)" stroke="#e7effb"/>
+ <path d="M-14 -46L-12 -59H12L14 -46ZM-17 -19L-16 -32H16L17 -19Z" fill="url(#b)"/>
+ <rect x="-3.5" y="-41.5" width="6" height="7" rx="2" fill="#5873a6"/>
+ <path d="M-6 2V-8a6 6 0 0112 0V2" fill="#5976a9"/>
+ <rect x="-17" y="-76" width="34" height="5" rx="2.5" fill="#546da4"/>
+ <rect x="-10" y="-94" width="20" height="18" fill="#ffd697" stroke="#647eb3" stroke-width="3" rx="2"/>
+ <path d="M0 -109v6" stroke="#4a6699" stroke-width="3.5" stroke-linecap="round"/>
+ <path d="M-14 -94Q0 -116 14 -94Z" fill="url(#b)"/>
+ <path d="M-16 -77v-6H16v6" stroke="#637db0" stroke-width="2" stroke-linejoin="round" fill="none"/>
+</g>
+<path d="M874 149Q902 135 932 131Q966 117 1003 128Q1037 131 1076 105T1150 99V203H874Z" fill="url(#wave)" filter="url(#cut)" stroke="#dfeafe" stroke-width="1.6"/>
+<path d="M290 105Q465 58 581 114T837 154Q879 140 940 149T1145 119V231H290Z" filter="url(#cut)" fill="url(#wave)" stroke="#dbe8ff" stroke-width="2.5"/>
+<path d="M348 97Q468 77 609 155T918 171Q1030 137 1145 153V215H348Z" fill="url(#near)" stroke="#c0d4f6" stroke-width="2" filter="url(#cut)"/>
+<path d="M305 147Q475 101 644 175T949 190Q1039 147 1150 167V236H305Z" fill="url(#ocean)" stroke="#f1f6ff" stroke-width="2.5" filter="url(#cut)"/>
+</svg></div>
+<div class="mist"></div>
+<div id="intro"></div>
+</section>
+<div id="numbers"></div>
+<section class="layout">
+<div class="board" id="board"></div>
+<aside class="rail" id="rail"></aside>
+</section>
+<footer class="endnote">望潮 · Search 工作台　 /　 本机研究记录　 ·　 资料仅供研究，未核实消息不作为结论</footer>
+</main>
+<dialog aria-labelledby="paneltitle"><div id="panel"></div></dialog>
+<div role="status" class="toast"></div>
+</body></html>
