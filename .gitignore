@@ -11,3 +11,7 @@ private/
 *.db
 *.db-*
 *.zip
+node_modules/
+dist/
+*.sqlite*
+.DS_Store

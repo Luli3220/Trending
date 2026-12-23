@@ -1,9 +1,0 @@
-node_modules/
-private/
-.env
-.env.*
-!.env.example
-dist/
-*.sqlite*
-.DS_Store
-*.log
