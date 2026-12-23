@@ -167,3 +167,18 @@ dialog::backdrop{background:#25365352;backdrop-filter:blur(3px)}body:has(dialog[
 .notes{padding:12px 0;border-top:1px solid var(--line);margin-top:15px}
 @media(max-width:1050px){.wide{padding-inline:21px}.layout{grid-template-columns:1fr 300px;gap:20px}.paper{padding:19px}.numrow{gap:18px}.numrow button{gap:12px;padding:14px}.tools{gap:12px}.nav{gap:3px}header.wide{gap:22px}.hero .mist{background:linear-gradient(90deg,var(--card) 37%,#e8edf5db 49%,transparent 67%)}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* Issuer research */
+.profilejump,.fact,.peer{display:inline-flex;align-items:center;gap:7px;font-size:14px}
+.profilejump{width:100%;margin-bottom:21px;box-shadow:var(--press);border-radius:13px;padding:13px 16px;gap:11px;color:var(--link);font-weight:600}
+.profilejump .muted{font-weight:400}
+.profilejump .svg{width:17px;height:17px}
+.companymeta{color:var(--muted);font-size:14px;line-height:1.8;margin:10px 0 12px}
+.factrow{display:grid;grid-template-columns:95px 1fr;align-items:baseline;padding:16px 0;gap:6px;font-size:14px}
+.factrow+.factrow{border-top:1px solid var(--line)}
+.taglist{display:flex;flex-wrap:wrap;gap:10px}
+.fact,.peer{padding:7px 11px;border-radius:9px;background:#edf2fa}
+.fact{box-shadow:var(--small-lift);color:var(--link);font-weight:550}
+.fact:hover,.profilejump:hover{background:#f3f7fd}
+.fact .svg{width:14px;height:14px;opacity:.68}
+.peer small{font-variant-numeric:tabular-nums}
+.dbody mark{background:#fbebba;color:inherit;border-radius:3px}

@@ -12,6 +12,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
+import dossier
 import agent
 import sources as src
 
@@ -31,6 +32,7 @@ def initialize():
     with db() as c:
         c.executescript("""
         CREATE TABLE IF NOT EXISTS holding (code TEXT PRIMARY KEY, created TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS company (org TEXT PRIMARY KEY, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS run (id TEXT PRIMARY KEY, code TEXT, status TEXT, data TEXT);
         """)
         for rid,body in c.execute("SELECT id,data FROM run WHERE status='running'").fetchall():
@@ -43,12 +45,46 @@ def put(c,run):
     c.execute("INSERT INTO run VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status,data=excluded.data",
               (run["id"],run["code"],run["status"],json.dumps(run,ensure_ascii=False)))
 
+def prepare_profile(run,publish):
+    code=run["code"]
+    org=src.PROFILES[code][2]
+    def notify(message):
+        run["phase"]="建档"
+        agent.log(run,"建档",message)
+        publish()
+    with db() as c:
+        row=c.execute("SELECT data FROM company WHERE org=?",(org,)).fetchone()
+    saved=json.loads(row[0]) if row else None
+    ds=agent.DeepSeek(run,agent.credential())
+    if not run["rebuild"] and dossier.reusable(saved,ds.enabled):
+        run.update(profile=saved,profileMode="复用")
+        notify("复用发行人档案 · "+saved["built"][:10])
+        return
+    try:
+        profile=dossier.build(code,ds,notify)
+        if saved and ((saved["researched"] and not profile["researched"]) or
+                      any(saved[k] and not profile[k] for k in ("group","identity","report","facts"))):
+            run["warnings"].extend(profile["gaps"])
+            raise ValueError("incomplete")
+        run.update(profile=profile,profileMode="更新" if saved else "新建")
+        if profile["identity"] or profile["facts"]:
+            with db() as c:
+                c.execute("INSERT OR REPLACE INTO company VALUES(?,?)",(org,json.dumps(profile,ensure_ascii=False)))
+        notify(f"保留 {len(profile['facts'])} 个有原文的词条，找到 {len(profile['group'].get('peers',[]))} 家可比公司")
+    except Exception as ex:
+        if saved:
+            run.update(profile=saved,profileMode="沿用旧档")
+        msg="未完整更新，沿用旧档" if saved else "本轮建档失败，继续按证券代码检索"
+        run["warnings"].append(msg+" · "+agent.issue(ex))
+        notify(msg)
+
 def work(run,prior):
     start=perf_counter()
     def publish():
         run["seconds"]=round(perf_counter()-start,1)
         with db() as c:put(c,run)
     try:
+        prepare_profile(run,publish)
         agent.run_search(run,publish,prior)
         run['phase']='完成' if run['evidence'] else '资料不足'
         run['status']='done' if run['evidence'] else 'failed'
@@ -59,7 +95,7 @@ def work(run,prior):
     agent.log(run,run["phase"],f"取得 {len(run['evidence'])} 份正文，保留 {len(run['warnings'])} 条提示")
     publish()
 
-def begin(code,add):
+def begin(code,add,rebuild=False):
     if code not in src.PROFILES:raise HTTPException(400,"请选择可用证券")
     with gate:
         with db() as c:
@@ -73,7 +109,7 @@ def begin(code,add):
             prior=json.loads(row[0]) if row else None
             name,symbol,*_=src.PROFILES[code]
             run=dict(id=uuid.uuid4().hex,code=code,name=name,symbol=symbol,started=src.stamp(),
-                     phase="准备",status="running",mode="等待成稿",feeds=[],steps=[],calls=[],warnings=[],
+                     rebuild=rebuild,phase="准备",status="running",mode="等待成稿",feeds=[],steps=[],calls=[],warnings=[],
                      raw=[],events=[],skipped=[],duplicates=0,picks=[],links=[],notes=[],evidence=[],
                      gap="后续关注新一期销量、企业正式说明与政策适用条件。",seconds=0)
             put(c,run)
@@ -129,10 +165,12 @@ def report(rid:str):
              headers={'Content-Disposition':f'attachment; filename="WangChao-{r["code"]}-{rid[:8]}.md"'})
 class Holding(BaseModel):
     code:str=Field(min_length=5,max_length=6)
+class Search(Holding):
+    rebuild:bool=False
 @app.post("/api/holdings")
 def add(h:Holding):return begin(h.code,True)
 @app.post("/api/search")
-def search(h:Holding):return begin(h.code,False)
+def search(h:Search):return begin(h.code,False,h.rebuild)
 @app.delete("/api/holdings/{code}")
 def drop(code:str):
     with gate,db() as c:

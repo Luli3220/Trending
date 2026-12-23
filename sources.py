@@ -14,8 +14,8 @@ from bs4 import BeautifulSoup
 TZ = timezone(timedelta(hours=8))
 PROFILES = {
     # code -> issuer, security, orgId, aliases matched within Chinese headlines
-    "002594": ("比亚迪", "002594.SZ", "gshk0001211", ["比亚迪", "比亞迪", "BYD", "腾势汽车", "方程豹"]),
-    "01211": ("比亚迪", "01211.HK", "gshk0001211", ["比亚迪", "比亞迪", "BYD", "腾势汽车", "方程豹"]),
+    "002594": ("比亚迪", "002594.SZ", "gshk0001211", ["比亚迪", "比亞迪", "BYD"]),
+    "01211": ("比亚迪", "01211.HK", "gshk0001211", ["比亚迪", "比亞迪", "BYD"]),
     "600104": ("上汽集团", "600104.SH", "gssh0600104", ["上汽集团", "上汽通用", "上汽大众", "上汽乘用车"]),
     "09866": ("蔚来", "09866.HK", "9900054871", ["蔚来", "蔚來汽車", "乐道汽车", "NIO"]),
     "02015": ("理想汽车", "02015.HK", "9900053063", ["理想汽车", "理想汽車", "Li Auto"]),
@@ -125,12 +125,15 @@ def policy(query="汽车以旧换新"):
             rows.append(item("国务院政策库","政策",a["title"],date_of(a.get("ptime")),url))
     return rows
 
-def adapters(code):
+def adapters(code, profile=None):
     jobs=[("巨潮 · "+PROFILES[code][1],disclosure,(code,)),("东方财富 · 公告",em_ann,(code,)),
           ("新浪财经 · 快讯",sina,()),("东方财富 · 快讯",east,()),("国务院政策库",policy,())]
-    if code in {"002594","01211"}:
-        other="01211" if code=="002594" else "002594"
-        jobs.append(("巨潮 · "+PROFILES[other][1],disclosure,(other,)))
+    for other, (_, sym, org, _) in PROFILES.items():
+        if other != code and org == PROFILES[code][2]:
+            jobs.append(("巨潮 · "+sym,disclosure,(other,)))
+    topic = (profile or {}).get("policy")
+    if topic:
+        jobs.append(("档案政策 · "+topic,policy,(topic,)))
     return jobs
 
 def norm(s):
@@ -139,7 +142,8 @@ def period(title):
     m=re.search(r"(\d{4})年(\d{1,2})月产销快报",norm(title))
     return f"{m[1]}-{int(m[2]):02d}" if m else ""
 
-def rank(r,code):
+def rank(r,code,profile=None):
+    profile = profile or {}
     title=r["title"]
     whole=title+" "+r["snippet"]
     if not title or r["date"][:10]>now().date().isoformat():
@@ -150,21 +154,30 @@ def rank(r,code):
         if re.search("更正|澄清|回购|业绩|重大|停牌|收购|分红|预告|快报",title):return 88,"公司重要事项"
         return 65,"代码匹配"
     if r["kind"]=="政策":
-        if not re.search("汽车|乘用车|汽车业",title):return 0,"标题未命中汽车主题"
         if int((r["date"] or "0000")[:4])<now().year-1:return 0,"旧版政策，补证时按需查找"
+        topic = profile.get("policy")
+        if topic and topic in title:return 76,"档案政策 · "+topic+"，需核对适用范围"
+        if not re.search("汽车|乘用车|汽车业",title):return 0,"标题未命中跟踪主题"
         return (80 if "补贴实施细则" in title else 55),"行业背景，需核对适用范围"
     if r["date"][:10] < (now().date()-timedelta(days=2)).isoformat():return 0,"快讯超出时间窗口"
+    for fact in profile.get("facts",[]):
+        term=fact["term"]
+        if fact["kind"]=="品牌" and term != PROFILES[code][0] and term in whole and re.search("车|销量|发布|交付|新能源|电池|智驾",whole):
+            return 92,"档案品牌 · "+term+"，需核实主体"
     if any(w.lower() in whole.lower() for w in PROFILES[code][3]):return 94,"公司或品牌命中"
+    for peer in profile.get("group",{}).get("peers",[]):
+        if peer["name"] in whole:
+            return 53,"档案同行 · "+peer["name"]+"，仅供比较"
     if re.search("新能源汽车|汽车强制|汽车出口|乘用车|动力电池|电动汽车|智能网联汽车|汽车以旧换新",whole):
         return 70,"汽车产业相关，未认定为公司事实"
     return 0,"未命中主体或行业"
 
-def merge(records,code):
+def merge(records,code,profile=None):
     """Exact identity first. Never let a correction erase an earlier version."""
     groups=[]; skipped=[]
     for raw in records:
         r=dict(raw)
-        score,reason=rank(r,code)
+        score,reason=rank(r,code,profile)
         r.update(score=score,reason=reason)
         if not score:
             r.pop('snippet',None)
@@ -232,6 +245,13 @@ def excerpt(pages,kind):
         for i,p in enumerate(pages):
             m=re.search(r'[^。]{0,95}(?:12%|补贴2万元|按新车销售价格|乘用车新车)[^。]{1,120}。',p)
             if m:return i+1,m[0]
+        # Prefer a whole applicability clause over boilerplate from the preamble.
+        for pattern in ("申报主体|适用于|适用范围包括|适用对象为","应当|应按|须在|自.{1,28}起施行"):
+            for i,p in enumerate(pages):
+                for m in re.finditer(r"[^。！？]+[。！？]",p):
+                    sentence=m[0].strip()
+                    if 18<=len(sentence)<=230 and re.search(pattern,sentence):
+                        return i+1,sentence
     for i,p in enumerate(pages):
         m=re.search(r'(?:答[：:]|回复[：:])\s*(.{18,165}?[。！])',p)
         if m:return i+1,m[1]

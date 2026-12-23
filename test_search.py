@@ -69,7 +69,7 @@ class SearchCases(unittest.TestCase):
                 h={"X-WangChao":"1"}
                 self.assertEqual(c.post('/api/holdings',headers=h,json={'code':'99999'}).status_code,400)
                 import types
-                with patch.object(app,'threading',types.SimpleNamespace(Thread=run_direct)):
+                with patch("dossier.build",return_value=dict(identity={},group={},facts=[],refs={},gaps=[],built=s.stamp())),patch.object(app,'threading',types.SimpleNamespace(Thread=run_direct)):
                     self.assertEqual(c.get('/api/state').json()['holds'],[])
                     for path,expected in [('holdings',1),('search',0)]:
                         rid=c.post('/api/'+path,headers=h,json={'code':'002594'}).json()['id']

@@ -59,7 +59,7 @@ const mark=(x,d='')=>pill(x,d||({'公告':'','政策':'purple','快讯':'orange'
 const link=(url,t,sub='')=>/^https:\/\//i.test(url)?`<a class="source" href="${esc(url)}" target="_blank" rel="noopener noreferrer"><span>${esc(t)}<small>${esc(sub)}</small></span>${ic('ExternalLink')}</a>`:''
 let state={holds:[],catalog:{},history:[]},r=null,page='home',scope='events',q='',timeout,busy=false,tick
 const running=()=>state.history.some(x=>x.status==='running')
-const stages=['采集','筛选','规划','补证','成稿']
+const stages=['建档','采集','筛选','规划','补证','成稿']
 function toast(s){$('.toast').textContent=s;clearTimeout(timeout);timeout=setTimeout(()=>$('.toast').textContent='',3400)}
 async function api(path,method='GET',body){
  const resp=await fetch('/api/'+path,{method,headers:{'Content-Type':'application/json','X-WangChao':'1'},body:body?JSON.stringify(body):undefined})
@@ -77,12 +77,12 @@ async function refresh(id,initial=false){
  if(active)tick=setTimeout(()=>refresh(r?.id).catch(recover),1300)
 }
 function recover(err){toast(err.message);clearTimeout(tick);tick=setTimeout(()=>refresh(r?.id,!r).catch(recover),3500)}
-async function start(code,add){
+async function start(code,add,rebuild=false){
  if(busy||running())return toast('请等待当前任务完成')
  busy=true
  try{
-  const result=await api(add?'holdings':'search','POST',{code})
-  dialog.close();page='home';scope='events';q=''
+  const result=await api(add?'holdings':'search','POST',{code,rebuild})
+  dialog.close();page=rebuild?'profile':'home';scope='events';q=''
   await refresh(result.id);window.scrollTo(0,0)
  }finally{busy=false}
 }
@@ -92,10 +92,10 @@ function sheet(title,content,footer=''){
  $('.dbody').scrollTop=0
 }
 function manage(){
- sheet('我的持仓',`<p>选一只股票，自动查找公司公告、市场消息和相关政策。无需输入持仓金额或连接券商。</p>
+ sheet('我的持仓',`<p>选一只股票，自动建档并查找公司公告、市场消息和相关政策。无需输入持仓金额或连接券商。</p>
  <input id="lookup" class="entry space" placeholder="输入公司名或证券代码" aria-label="搜索证券">
  <div id="choices"></div><p class="sideNote space">首版聚焦汽车行业。比亚迪会同时搜索 A 股和港股披露，按发行人合并相同事件。</p>
- <p class="sideNote space">每次添加或重新检索，最多调用 2 次 DeepSeek 模型和 1 次网页搜索，发送公开公司资料和查询词。删除持仓后保留历史报告。</p>`)
+ <p class="sideNote space">每轮检索最多调用 2 次模型和 1 次网页搜索。首次建档或更新时另加最多 1 次模型和 1 次搜索，发送公开公司资料和查询词。删除持仓后保留历史报告。</p>`)
  const filter=()=>{
  let text=$('#lookup').value.trim().toLowerCase()
  $('#choices').innerHTML=Object.entries(state.catalog).sort(([a],[b])=>a.localeCompare(b)).filter(([k,v])=>v.join(' ').toLowerCase().includes(text)||('byd'.includes(text)&&v[0]==='比亚迪')).map(([k,[n,s]])=>{
@@ -122,11 +122,11 @@ function engine(){
  <h3>本地配置</h3><p>在工作台目录的 .env 文件中配置 DEEPSEEK_API_KEY，重新检索时自动读取。密钥只在服务端使用。</p>`)
 }
 function header(){
- $('#nav').innerHTML=[['home','情报工作台'],['feed','消息筛选'],['history','运行记录']].map(([k,t])=>act(k,t,page===k?'current':'')).join('')
+ $('#nav').innerHTML=[['home','情报工作台'],['profile','企业档案'],['feed','消息筛选'],['history','运行记录']].map(([k,t])=>act(k,t,page===k?'current':'')).join('')
  $('#model').innerHTML=`<i class="signal ${state.configured?'':'warn'}"></i>${state.configured?'DeepSeek':'本地模式'} ${ic('Settings2')}`
  $('#add').innerHTML=ic('Plus')+'添加持仓'
  if(!r){
-  $('#intro').innerHTML=`<div class="date flex">${ic('Sunrise')}望潮 · Search Agent</div><h1>从一只股票开始</h1><p>自动查找公告、过滤重复消息，回到原文核对。</p>`
+  $('#intro').innerHTML=`<div class="date flex">${ic('Sunrise')}望潮 · Search Agent</div><h1>从一只股票开始</h1><p>自动建立企业档案、过滤重复消息，回到原文核对。</p>`
   $('#numbers').innerHTML='';return
  }
  let ok=r.status==='done',live=r.status==='running',has=state.holds.includes(r.code)
@@ -138,9 +138,9 @@ function header(){
 }
 function steps(){
  const done=r.status==='done',n=stages.indexOf(r.phase)
- return '<div class="steps">'+['多源采集','筛选与去重','确定检索问题','补充原文证据','生成情报报告'].map((t,i)=>{
+ return '<div class="steps">'+['企业建档','多源采集','筛选与去重','确定检索问题','补充原文证据','生成情报报告'].map((t,i)=>{
  const ok=done||i<n,active=!done&&i===n
- const sub=[r.feeds.length+' 个入口',r.events.length+' 个事件',r.focus?'聚焦 '+r.focus:'按规则选取',r.evidence.length+' 份正文',r.notes.length?'模型归纳':'原文摘录'][i]
+ const sub=[r.profileMode||"无档案",r.feeds.length+' 个入口',r.events.length+' 个事件',r.focus?'聚焦 '+r.focus:'按规则选取',r.evidence.length+' 份正文',r.notes.length?'模型归纳':'原文摘录'][i]
  return `<div class="step ${ok?'done':active?'doing':''}"><span class="stepmark">${ok?ic('Check'):active?ic('RefreshCw'):i+1}</span>${t}<small>${ok?esc(sub):active?'进行中':'—'}</small></div>`
  }).join('')+'</div>'
 }
@@ -152,7 +152,7 @@ function rail(){
  const u=totals()
  return panel(head('Activity','研究进度',act('steps','日志 '+ic('ChevronRight'),'link accentText'))+steps()+line('本次耗时',r.seconds+' 秒'))+
  panel(head('Globe2','消息源',act('sources','状态 '+ic('ChevronRight'),'link accentText'))+'<div class="space">'+(feedinfo()||'等待来源响应…')+'</div>')+
- panel(head('Database','模型用量',act('engine','明细 '+ic('ChevronRight'),'link accentText'))+line('调用',u.model+' 次模型 · '+r.calls.filter(c=>c.label==='检索补证').length+' 次搜索')+line('合计',numeral(u.tokens)+' tokens · 约 ¥'+u.cost.toFixed(4)))
+ panel(head('Database','模型用量',act('engine','明细 '+ic('ChevronRight'),'link accentText'))+line('调用',u.model+' 次模型 · '+r.calls.filter(c=>['检索补证','建档检索'].includes(c.label)).length+' 次搜索')+line('合计',numeral(u.tokens)+' tokens · 约 ¥'+u.cost.toFixed(4)))
 }
 function evidence(i){
  const e=r.evidence.find(x=>x.id===i),g=r.events.find(x=>x.id===i)
@@ -165,11 +165,61 @@ function evidence(i){
  ${g&&g.members.length>1?'<h3>同一事件的其他来源</h3>'+g.members.filter(x=>x.url!==e.url).map(x=>link(x.url,x.title,x.source+' · '+x.market+' · '+ts(x.date))).join(''):''}
  `)
 }
+
+function profileView(){
+ const p=r?.profile
+ if(!p){
+  const live=r?.status==='running'
+  return panel(`<div class="empty"><div class="plate">${ic('Building2')}</div><h2>${live?'正在自动建档':r?'这次检索没有企业档案':'添加持仓，自动建立企业档案'}</h2><p>${live?esc(r.steps.at(-1)?.text):'自动核对公司与行业，查阅披露原文，找出值得跟踪的业务、品牌和合作。'}</p>${live?act('steps','查看进度','plain'):r&&state.holds.includes(r.code)?act('rebuild','建档并检索','btn',running()):act('add','添加持仓','btn',running())}</div>`)
+ }
+ const id=p.identity,group=p.group
+ const categories=[['业务','主营与产品'],['品牌','旗下品牌'],['市场','业务地区'],['指标','经营指标'],['合作','合作披露']]
+ const sections=categories.map(([kind,title])=>{
+   const tags=p.facts.map((f,i)=>f.kind!==kind?'':act('fact:'+i,esc(f.term)+ic('Link2'),'fact')).join('')
+   return `<div class="factrow"><span>${title}</span><div class="taglist">${tags||'<small>暂无可核对的摘录</small>'}</div></div>`
+ }).join('')
+ const company=panel(head('Building2',esc(id.legal||p.name),pill(p.researched?'DeepSeek 整理':'基础资料',p.researched?'green':''))+
+ `<div class="companymeta">${[id.english,id.exchange,id.sector].filter(Boolean).map(esc).join('　·　')}</div>
+ <div class="taglist">${p.listings.map(s=>pill(s,s===r.symbol?'':'purple')).join('')}</div>
+ <div class="space">${sections}</div>
+ <p class="sideNote space">点击词条查看原句。合作按披露时点记录，履约情况与当前关系仍需核实。</p>`)
+ const peers=group.peers||[]
+ return company+panel(head('Users','可比公司',group.name?pill('A 股 · '+group.name):'')+
+ `<p class="sideNote space">${peers.length?'按东方财富行业分类选取，排除自身与 B 股。同行消息只作比较，不能证明存在业务往来。':'暂未取得可核对的板块成分。'}</p>
+ <div class="taglist space">${peers.map(x=>`<span class="peer">${esc(x.name)} <small>${esc(x.code)}</small></span>`).join('')}</div>
+ ${group.url?link(group.url,'核对同行数据 · '+group.board,group.method+' · 最多保留 12 家'):''}`)
+}
+function profileRail(){
+ const p=r.profile,feed=r.feeds.find(f=>f.name.startsWith('档案政策'))
+ const count=r.profileHits?.length||0
+ return panel(head('Radar','档案如何参与检索')+
+ line('公告范围',esc(p.listings.join(' / ')))+line('市场参照',r.symbol.endsWith('HK')?'恒生指数':'沪深 300')+
+ line('扩展政策词',esc(p.policy||'暂无'))+
+ `<p class="sideNote space">市场参照按上市地选取。品牌与同行用于快讯筛选，业务、地区与合作供 Agent 选择补查方向。</p>
+ ${feed?`<p class="sideNote space">政策库按「${esc(p.policy)}」返回 ${feed.count} 条 · ${esc(feed.status)}</p>`:''}
+ ${act('filter:hits','查看档案命中 · '+count+' 条 '+ic('ArrowRight'),'link accentText space',!count)}`)+
+ panel(head('Files','资料与更新',pill(r.profileMode,r.profileMode==='沿用旧档'?'orange':''))+
+ `<p class="sideNote space">${ts(p.built)} · 本轮快照</p>
+ ${p.identity.url?link(p.identity.url,'东方财富 · 公司概况'):''}
+ ${p.report.url?link(p.report.url,p.report.title,'巨潮资讯 · '+p.report.date):''}
+ ${[...new Set(Object.values(p.refs).filter(x=>!x.page).map(x=>x.url))].map(url=>link(url,'企业官网 · 业务资料')).join('')}
+ ${p.gaps.map(g=>`<p class="sideNote space">${esc(g)}</p>`).join('')}
+ <p class="sideNote space">同一发行人共用资料，通常 7 天后随下次检索更新。手动更新会重新建档并生成新报告。</p>
+ ${state.holds.includes(r.code)?act('rebuild',ic('RefreshCw')+'更新档案并检索','btn secondary space',running()):''}`)
+}
+function showFact(i){
+ const p=r.profile,f=p.facts[i],ref=p.refs[f.ref]
+ sheet(f.kind+' · '+f.term,`<div class="flex">${pill(f.ref)} ${esc(f.method||'DeepSeek 整理')} · ${esc(ref.source)} ${ref.page?'· 第 '+ref.page+' 页':''}</div>
+ <h3>原文摘录</h3><p class="inset detail">${esc(ref.quote).split(esc(f.term)).join('<mark>'+esc(f.term)+'</mark>')}</p>
+ <p class="sideNote space">${ref.page?'PDF 摘录已合并换行与空格，页码按文件顺序。':'官网摘录以建档时间为准。'}${f.kind==='合作'?'签约不等于完成交付。':''}</p>
+ ${link(ref.url,ref.page?p.report.title:'企业官网',ref.page?p.report.date+' · 打开第 '+ref.page+' 页':'打开来源页面')}`)
+}
+
 function brief(){
  if(!r)return panel(`<div class="empty"><div class="plate">${ic('FileSearch')}</div><h2>添加持仓，开始第一次检索</h2><p>支持比亚迪、上汽集团、蔚来和理想汽车。点击添加后自动完成搜索，无需输入问题。</p>${act('add',ic('Plus')+'添加第一只股票','btn')}</div>`)
  const live=r.status==='running'
  let body=head('FileText',live?'正在研究':'持仓情报',pill(r.mode,r.notes.length?'green':''))
- if(live)body+=`<div class="meter"><i style="width:${Math.max(8,(stages.indexOf(r.phase)+1)*18)}%"></i></div><p class="muted">${esc(r.steps.at(-1)?.text||'正在准备查询…')}</p>`
+ if(live)body+=`<div class="meter"><i style="width:${Math.max(8,(stages.indexOf(r.phase)+1)*16)}%"></i></div><p class="muted">${esc(r.steps.at(-1)?.text||'正在准备查询…')}</p>`
  if(r.evidence.length===0&&!live)body+='<p class="space">本次未取得可引用正文，无法判断是否发生变化。请检查来源状态后重试。</p>'
  for(let [index,story] of r.stories.entries()){
    const e=r.evidence.find(x=>x.id===story.ids[0]),n=r.notes.find(x=>x.id===e.id),d=e.data
@@ -180,28 +230,30 @@ function brief(){
  if(r.evidence.some(v=>v.kind==='政策'))body+='<p class="sideNote space">政策条款仅提供行业背景，具体业务是否适用仍需核实。</p>'
  if(r.warnings.length)body+=act('steps',ic('CircleAlert')+' '+r.warnings.length+' 条运行提示，查看详情','link warntext space')
  body+='<div class="sheet reportfoot"><span class="muted">'+r.evidence.length+' 份原文 · '+(r.baseline?'比上轮新增 '+r.new+' 个候选':'首次建立基线')+'</span>'+act('feed','查看筛选明细 '+ic('ArrowRight'),'link accentText')+'</div>'
- const gap=panel(head('ScanSearch','补证问题',act('steps','研究过程 '+ic('ChevronRight'),'link accentText'))+'<p class="detail space">'+esc(r.gap)+'</p>'+(r.query?'<p class="muted detail space">检索词　'+esc(r.query)+'</p>':'')+(r.links.length?'<details><summary>查看 '+r.links.length+' 条初筛链接（日期来自索引）</summary>'+r.links.map(x=>link(x.url,x.title,'检索线索 · '+ts(x.date))).join('')+'</details>':''))
- return panel(body)+(r.focus||r.query?gap:'')
+ const gap=panel(head('ScanSearch','补证前的检索问题',act('steps','研究过程 '+ic('ChevronRight'),'link accentText'))+'<p class="sideNote space">以下是阅读原文前提出的核查方向，核对结果以报告引用为准。</p><p class="detail space">'+esc(r.gap)+'</p>'+(r.query?'<p class="muted detail space">检索词　'+esc(r.query)+'</p>':'')+(r.links.length?'<details><summary>查看 '+r.links.length+' 条初筛链接（日期来自索引）</summary>'+r.links.map(x=>link(x.url,x.title,'检索线索 · '+ts(x.date))).join('')+'</details>':''))
+ const profileLink=r.profile?act('profile',ic('Building2')+'企业档案 · '+esc(r.profileMode)+'<span class="muted">'+r.profile.facts.length+' 个词条　'+(r.profileHits?.length||0)+' 条命中</span><span class="push">查看档案</span>'+ic('ChevronRight'),'profilejump'):''
+ return panel(profileLink+body)+(r.focus||r.query?gap:'')
 }
 
 function logPanel(){
  sheet('本次研究过程',`<p class="sideNote">${ts(r.started)}　·　${esc(r.symbol)}　·　${r.seconds} 秒</p>
  ${r.warnings.map(x=>'<p class="warntext space">'+esc(x)+'</p>').join('')}
- <h3>检索问题</h3><p class="inset">${esc(r.gap)}</p>
+ <h3>补证前的检索问题</h3><p class="inset">${esc(r.gap)}</p>
  <h3>运行日志</h3>${r.steps.map(s=>`<div class="line"><small>${esc(s.time)}</small>${pill(s.stage)}<span class="detail">${esc(s.text)}</span></div>`).join('')}
  <h3>补证线索</h3>${r.links.map(x=>link(x.url,x.title,x.date)).join('')||'暂无额外线索'}`,act('engine','模型用量','btn secondary')+act('close','关闭','btn'))
 }
 function data(){
  if(!r)return []
+ if(scope==='hits')return r.events.filter(x=>r.profileHits?.includes(x.id))
  return scope==='merged'?r.events.filter(x=>x.members.length>1):r[scope]
 }
 function rows(){
  let rows=data()
- return rows.map((x,i)=>({x,i})).filter(({x})=>[x.title,x.snippet,x.source,x.market,x.kind,x.id].join(' ').toLowerCase().includes(q.toLowerCase().trim())).map(({x,i})=>act('row:'+i,`<span><small>${x.id?esc(x.id)+' · ':''}${esc(x.source)}　${ts(x.date)}${x.members?.length>1?'　合并 '+(x.members.length-1)+' 条':''}</small><strong>${esc(x.title)}</strong></span>${mark(x.kind)}${ic('ChevronRight')}`,'row')).join('')||'<p class="muted space">没有匹配的记录。</p>'
+ return rows.map((x,i)=>({x,i})).filter(({x})=>[x.title,x.snippet,x.source,x.market,x.kind,x.id,x.reason].join(' ').toLowerCase().includes(q.toLowerCase().trim())).map(({x,i})=>act('row:'+i,`<span><small>${x.id?esc(x.id)+' · ':''}${esc(x.source)}　${ts(x.date)}${scope==='hits'?'　'+esc(x.reason):''}${x.members?.length>1?'　合并 '+(x.members.length-1)+' 条':''}</small><strong>${esc(x.title)}</strong></span>${mark(x.kind)}${ic('ChevronRight')}`,'row')).join('')||'<p class="muted space">没有匹配的记录。</p>'
 }
 function feed(){
  if(!r)return brief()
- return panel(head('ListFilter','消息筛选')+`<div class="filter space">${[['events','候选事件'],['merged','已归并组'],['skipped','已筛除'],['raw','全部采集']].map(([k,t])=>act('filter:'+k,t,scope===k?'active':'')).join('')}</div>
+ return panel(head('ListFilter','消息筛选')+`<div class="filter space">${[['events','候选事件'],['hits','档案命中'],['merged','已归并组'],['skipped','已筛除'],['raw','全部采集']].map(([k,t])=>act('filter:'+k,t,scope===k?'active':'')).join('')}</div>
  <input class="entry space" id="filter" placeholder="搜索本轮标题、代码、来源或编号" aria-label="筛选消息" value="${esc(q)}">
  <p class="sideNote space">本轮 ${r.raw.length} 条 − 筛除 ${r.skipped.length} 条 − 合并 ${r.duplicates} 条 = ${r.events.length} 个候选。仅补读原文的事件进入报告。</p>
  <div class="space" id="rows">${rows()}</div>`)
@@ -219,8 +271,8 @@ function historyView(){
 function draw(){
  const focus=document.activeElement?.id==='filter', pos=focus?$('#filter').selectionStart:0
  header()
- $('#board').innerHTML=page==='history'?historyView():page==='feed'?feed():brief()
- $('#rail').innerHTML=rail()
+ $('#board').innerHTML=page==='profile'?profileView():page==='history'?historyView():page==='feed'?feed():brief()
+ $('#rail').innerHTML=page==='profile'&&r?.profile?profileRail():rail()
  if($('#filter')){
   $('#filter').oninput=e=>{q=e.target.value;$('#rows').innerHTML=rows()}
   if(focus){$('#filter').focus({preventScroll:true});$('#filter').setSelectionRange(pos,pos)}
@@ -231,7 +283,7 @@ function draw(){
 }
 async function handle(command){
  const [op,v]=command.split(':')
- if(['home','feed','history','filter'].includes(op)){
+ if(['home','profile','feed','history','filter'].includes(op)){
   page=op==='filter'?'feed':op;scope=v||'events';q='';draw();window.scrollTo(0,0);return
  }
  if(op==='add'){state=await api('state');return manage()}
@@ -240,6 +292,8 @@ async function handle(command){
    await api('holdings/'+v,'DELETE');dialog.close();page='home';return refresh(null,true)
  }
  if(op==='create')return start(v,true)
+ if(op==='rebuild')return start(r.code,false,true)
+ if(op==='fact')return showFact(v)
  if(op==='refresh')return start(r.code,false)
  if(op==='close')return dialog.close()
  if(op==='show'){dialog.close();page='home';await refresh(v);window.scrollTo(0,0);return}
@@ -247,7 +301,7 @@ async function handle(command){
  if(op==='evidence')return evidence(v)
  if(op==='steps')return logPanel()
  if(op==='sources')return sheet('消息源状态',`<p class="sideNote">时间均为北京时间。耗时包含下载和字段提取，最新条目的日期不代表消息延迟。空结果和失败单独标记。</p>
- ${r.feeds.map(s=>`<h3>${esc(s.name)}</h3>${line(esc(s.status),s.ms+' ms · '+s.count+' 条')}${line('最新条目',ts(s.latest))}${line('本机获取',ts(s.time))}`).join('')}<p class="sideNote space">公司披露取最近 60 天内每个入口的前 30 条，快讯各取最近 50 条，政策库按汽车以旧换新查部门文件。仅在添加持仓或重新检索时抓取。</p>`)
+ ${r.feeds.map(s=>`<h3>${esc(s.name)}</h3>${line(esc(s.status),s.ms+' ms · '+s.count+' 条')}${line('最新条目',ts(s.latest))}${line('本机获取',ts(s.time))}`).join('')}<p class="sideNote space">公司披露取最近 60 天内每个入口的前 30 条，快讯各取最近 50 条，政策库按汽车以旧换新及可用的档案主题查部门文件。仅在添加持仓或重新检索时抓取。</p>`)
  if(op==='row')return rowInfo(v)
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-do]');if(b)handle(b.dataset.do).catch(ex=>{dialog.close();toast(ex.message)})})
