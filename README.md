@@ -2,7 +2,7 @@
 
 添加一只持仓，望潮会检索企业公告、财经快讯和政府政策，合并重复事件，回到原文核对，再生成带证据链接的报告。DeepSeek 负责选择补查问题、搜索和归纳。当前版本实现了独立的 Search Agent。
 
-[比亚迪示例报告](examples/BYD-report.md) · [本次运行记录](examples/BYD-run.json)
+[比亚迪示例报告](examples/BYD-report.md) · [本次运行记录](examples/BYD-run.json) · [行情与投资者讨论源实测](research/markets/README.md)
 
 ![望潮 Search 工作台实测截图](examples/BYD-dashboard.png)
 
