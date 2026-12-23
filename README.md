@@ -1,5 +1,7 @@
 # 望潮 · Search 工作台
 
+> [望潮 · TypeScript 多智能体日报](wangchao/README.md)提供持仓订阅、公告与政策正文、四专家讨论回放和日报归档，默认端口为 8078。下文介绍根目录的 Python Search 工作台。
+
 添加一只持仓，望潮会自动建立企业档案，检索企业公告、财经快讯和政府政策，合并重复事件，回到原文核对，再生成带证据链接的报告。DeepSeek 负责选择补查问题、搜索和归纳。当前版本实现了独立的 Search Agent。
 
 [比亚迪示例报告](examples/BYD-report.md) · [本次运行记录](examples/BYD-run.json) · [行情与投资者讨论源实测](research/markets/README.md)
@@ -53,7 +55,7 @@ if (-not (Test-Path -LiteralPath .env)) { Copy-Item -LiteralPath .env.example -D
 - **采集。** 添加持仓自动触发一轮，手动重查再触发下一轮。比亚迪使用[巨潮资讯](https://www.cninfo.com.cn/) A/H 各一个入口、[东财公告](https://data.eastmoney.com/notices/)、[新浪快讯](https://finance.sina.com.cn/7x24/)、[东财快讯](https://kuaixun.eastmoney.com/)和[国务院政策文件库](https://sousuo.www.gov.cn/zcwjk/)。公司公告取近 60 天内各入口首屏最多 30 条，快讯两路各 50 条。政策用“汽车以旧换新”和可用的档案词分别查部门文件首屏 20 条。网页型入口可能变更、限流、失效，须按来源条款和授权范围使用，不能保证全量或秒级。没有接入后台定时推送。
 - **筛选。** 程序按发行人、别名、汽车行业关键词和时效初筛，在本轮按 URL、同企业同月产销报告、同日同标题或近似快讯合并，保留成员与理由。按事件标识与同一证券上次成功任务比较，标记新增候选。重新检索仍会重读来源并产生调用费用。此版不做全市场语义去重。
 - **检索。** [DeepSeek](https://api-docs.deepseek.com/zh-cn/guides/search/)在至多 28 个候选中选择补查问题，程序优先读经营快报、公司问答及政策原件，主证据最多 4 份。遇年度报废更新政策按上年继续查找，另发起一次定向网页检索。只取允许域名的原文，搜索摘要不直接写入事实。未读到正文时保留缺口。PDF 仅读前 6 页，单文件最多 12 MB，不含 OCR。链接日期与原始登记日可能不同。
-- **报告。** 原文与计算结果构成事实部分。程序检查销量和累计同比的列及算术，自动提取特定口径下的年度政策对比。DeepSeek 归纳和提出跟踪问题；仅保留证据 ID 有效、未引入陌生数字的问句，直接引文需来自原文。跟踪问题是研究假设，尚未经过独立 Review Agent 核验。未在本项目实现完整多 Agent 群聊。
+- **报告。** 原文与计算结果构成事实部分。程序检查销量和累计同比的列及算术，自动提取特定口径下的年度政策对比。DeepSeek 归纳和提出跟踪问题；仅保留证据 ID 有效、未引入陌生数字的问句，直接引文需来自原文。跟踪问题是研究假设，尚未经过独立 Review Agent 核验。多 Agent 群聊回放见 [TypeScript 版](wangchao/README.md)。
 - **成本与隐私。** 常规检索一轮最多两次 deepseek-flash 模型调用和一次 Search，建档另加最多一次 Search 和一次模型调用。按[官方定价](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)的高峰价格估算，不是账单。仅向 DeepSeek 发送相关企业名称、公开候选材料、检索词及证据片段，模型凭证仅发往 api.deepseek.com。按代码查公告时对应来源会看到查询的证券代码。模型回退、部分来源失败、未取到正文均有提示。公开数据与个人持仓、运行记录保存在本机 private/search.sqlite3。费用估算与价格表随供应商变动需维护。
 
 ## 代码与接口
