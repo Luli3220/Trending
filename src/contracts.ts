@@ -112,6 +112,7 @@ export interface ResearchResult {
   warnings: string[]
 }
 export interface Report extends ResearchResult {
+  originalHeadline?: string // Preserve the model title if the archived edition is retitled.
   usage?: Usage
   searches?: SearchMeta[]
   id: string

@@ -266,7 +266,7 @@ export function Daily({ report, manage, goBack, backToToday, schedule, canAsk, c
         <p>{report.brief}</p>
         <div className="hero-bottom">
           <span><Clock3 size={14}/>{when(report.createdAt, 'time')} 生成</span>
-          <span>{report.holdings.length} 只持仓 · {report.author==='model'?'模型原稿':engine}</span>
+          <span>{report.holdings.length} 只持仓 · {report.originalHeadline?'编辑改题 · 模型正文':report.author==='model'?'模型原稿':engine}</span>
           {!!report.usage?.thinkingConfirmed&&<span>深度思考已验证</span>}
           {report.mode === 'demo' && <span>模拟数据</span>}
           {report.author==='model'&&<a href={'/api/reports/'+encodeURIComponent(report.id)+'/original'} download><FileText size={14}/>下载原稿</a>}

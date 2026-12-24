@@ -33,6 +33,8 @@ test('不裁剪模型输入、标题、段落、专家全文，不强制更换�
   assert.equal(result.headline,authored.headline)
   assert.equal(result.brief,authored.brief)
   const raw=manuscript({...input,...result,createdAt:now,id:'report'})
+  const edited={...input,...result,createdAt:now,id:'report',originalHeadline:result.headline,headline:'编辑重新拟定的标题'}
+  assert.equal(manuscript(edited),raw)
   assert.equal(raw,[authored.headline,authored.brief,...authored.paragraphs.map(p=>p.text)].join('\n\n')+'\n')
   assert.deepEqual(result.insights?.map(x=>x.fact),authored.paragraphs.map(x=>x.text))
 })

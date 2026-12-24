@@ -6,7 +6,7 @@ export function markdown(r: Report) {
     '# 望潮 · ' + r.date + ' 研究日报', '',
     r.mode === 'demo' ? '> 演示数据，事件与数字均为虚构。' : '> 仅供研究。请核对原始材料和数据时间。',
     '',r.holdings.map(h=>h.name+'（'+h.symbol+'）').join(' · '),'',
-    '## '+plain(r.headline),'',plain(r.brief)+(r.leadEvidenceIds??[]).map(id=>' 〔'+(r.evidence.findIndex(e=>e.id===id)+1)+'〕').join(''),'',
+    '## '+plain(r.headline),'',...(r.originalHeadline?['> 编辑改题，原题为《'+plain(r.originalHeadline)+'》。','']:[]),plain(r.brief)+(r.leadEvidenceIds??[]).map(id=>' 〔'+(r.evidence.findIndex(e=>e.id===id)+1)+'〕').join(''),'',
   ]
   for(const p of r.insights??[]){
     const refs=p.evidenceIds.map(id=>r.evidence.findIndex(e=>e.id===id)+1).filter(Boolean)
@@ -62,5 +62,5 @@ export function markdown(r: Report) {
 // intentionally available in the cited Markdown export, not in this file.
 export function manuscript(r:Report){
   if(r.author!=='model')throw Error('该期没有可下载的模型原稿')
-  return [r.headline,r.brief,...(r.insights??[]).map(p=>p.fact)].join('\n\n')+'\n'
+  return [r.originalHeadline??r.headline,r.brief,...(r.insights??[]).map(p=>p.fact)].join('\n\n')+'\n'
 }
