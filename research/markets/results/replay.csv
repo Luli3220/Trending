@@ -1,9 +1,0 @@
-industry,threshold,windows,single,relative,single_cooldown_15min,relative_cooldown_15min
-sector,0.4,1155,21,5,9,3
-ev,0.4,1155,21,8,9,3
-sector,0.5,1155,11,3,5,2
-ev,0.5,1155,11,5,5,2
-sector,0.6,1155,6,3,3,2
-ev,0.6,1155,6,4,3,2
-sector,1,1155,1,0,1,0
-ev,1,1155,1,0,1,0

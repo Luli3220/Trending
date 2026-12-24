@@ -1,3 +1,4 @@
+import { extractFiling } from '../data/pdf.ts'
 import { searchReceipt } from './usage.ts'
 import { createHash } from 'node:crypto'
 import type { Evidence } from '../contracts.ts'
@@ -30,17 +31,45 @@ export async function webSearch(query: string): Promise<Evidence[]> {
     if (!Number.isFinite(t) || t > now.getTime()) continue
     let parsed: URL
     try { parsed = new URL(item.url) } catch { continue }
-    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) continue
-    const snippet = typeof item.snippet === 'string' ? item.snippet : ''
+    if (!publicPage(parsed)) continue
+    for(const key of [...parsed.searchParams.keys()]) if(/^utm_|^(gclid|fbclid)$/i.test(key))parsed.searchParams.delete(key)
+    const snippet = typeof item.snippet === 'string' ? item.snippet : typeof item.summary==='string'?item.summary:''
     const content=typeof item.content==='string'?item.content.trim():''
     if (!snippet.trim()&&!content) continue
     parsed.hash = ''
     const id = 'web-' + createHash('sha256').update(parsed.href).digest('hex').slice(0,18)
+    if(!content&&rows.get(id)?.excerptOnly===false)continue
     rows.set(id, {
-      id, kind:'news', symbols:[], title:item.title,text:content?content:'搜索摘要，原文待核实。'+snippet,
+      id, kind:'news', symbols:[], title:item.title.slice(0,300),excerptOnly:!content,text:content?content.slice(0,80_000):'搜索摘要，原文待核实。'+snippet.slice(0,1500),
       source: parsed.hostname + (content?' · 搜索正文':' · 搜索摘要'), url: parsed.href,
       publishedAt: new Date(t).toISOString(), fetchedAt: now.toISOString(), mode: 'live',
     })
   }
   return [...rows.values()]
+}
+
+function publicPage(url:URL) {
+  return url.protocol==='https:' && !url.username && !url.password && !url.port &&
+    /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(url.hostname) && !/\.(?:localhost|local|internal)$/i.test(url.hostname)
+}
+
+// 只接受本次搜索命中的材料。除已验证的巨潮 PDF 路径外，本机不访问第三方网址。
+export async function readWeb(row:Evidence):Promise<Evidence> {
+  if(!searchEnabled()||row.mode!=='live'||!row.url||!publicPage(new URL(row.url)))throw Error('无法读取')
+  const file=await extractFiling(row,AbortSignal.timeout(15000))
+  if(file.body)return {...row,...file,kind:'filing',excerptOnly:false,source:'巨潮资讯 · PDF'}
+  const content=await (async()=>{
+    const res=await fetch('https://api.deepseek.com/v1/tools/fetch',{
+      method:'POST',redirect:'error',signal:AbortSignal.timeout(45000),
+      headers:{Authorization:'Bearer '+process.env.DEEPSEEK_API_KEY!.trim(),'Content-Type':'application/json'},
+      body:JSON.stringify({url:row.url})
+    })
+    if(!res.ok)throw Error('网页暂不可用')
+    const raw=await res.json() as {content?:string}
+    if(typeof raw.content!=='string'||!raw.content.trim())throw Error('无正文')
+    searchReceipt(1)
+    return raw.content.trim()
+  })().catch(error=>{searchReceipt();throw error})
+  return {...row,source:new URL(row.url).hostname+' · 网页',excerptOnly:false,text:content.slice(0,600),
+    body:{kind:'web',locator:'网页提取正文',text:content.slice(0,80000),originalLength:content.length}}
 }

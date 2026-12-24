@@ -4,6 +4,8 @@ import { Building2, ChartNoAxesCombined, Landmark, MessagesSquare, Search, X } f
 import type { Action, Evidence, Message } from '../contracts.ts'
 
 export const roles = {
+  business: { label: '商业情报', icon: Search },
+  editor: { label: '主编', icon: Building2 },
   macro: { label: '宏观政策', icon: Landmark },
   fundamental: { label: '企业基本面', icon: Building2 },
   market: { label: '盘面', icon: ChartNoAxesCombined },
@@ -34,8 +36,8 @@ export function RoleIcon({ role, small = false }: { role: Message['role']; small
   return <span className={'role-mark ' + role + (small ? ' mini' : '')} title={roles[role].label}><Icon size={small ? 17 : 20} strokeWidth={1.75}/></span>
 }
 
-export function Modal({ title, close, drawer = false, children }: {
-  title: string; close: () => void; drawer?: boolean; children: React.ReactNode
+export function Modal({ title, close, drawer = false, variant, children }: {
+  title: string; close: () => void; drawer?: boolean; variant?:'source'|'meeting'; children: React.ReactNode
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const id = useId()
@@ -45,7 +47,7 @@ export function Modal({ title, close, drawer = false, children }: {
     return () => el.close()
   }, [])
   return createPortal(
-    <dialog ref={ref} aria-labelledby={id} className={drawer ? 'drawer' : 'modal'}
+    <dialog ref={ref} aria-labelledby={id} className={drawer ? 'drawer' : variant ? 'modal '+variant+'-modal' : 'modal'}
       onCancel={e => { e.preventDefault(); close() }}
       onClick={e => { if (e.target === e.currentTarget) close() }}>
       <div className="dialog-content">

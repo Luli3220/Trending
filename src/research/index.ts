@@ -1,217 +1,216 @@
-import type {Action,Evidence,Message,Report,ReportSection,ResearchInput,ResearchResult,Role,SearchLog} from '../contracts.ts'
-import {completeJSON,modelEnabled,ContextLimitError} from '../server/model.ts'
-import {webSearch,searchEnabled} from '../server/search.ts'
-import {prepare} from './briefing.ts'
+import {chapters,experts, type Action, type Decision, type Expert, type Message, type Report, type ReportSection, type ResearchInput, type ResearchResult, type Role} from '../contracts.ts'
+import {modelEnabled} from '../server/model.ts'
+import {Harness, Session, labels, text, object, type Options} from './harness.ts'
 import {checkReport,review} from './check.ts'
-import {EvidenceDesk,roles,unique,type Search} from './evidence.ts'
-import {voice,focus,planSkill,independentSkill,crossSkill,editorSkill,speech} from './skills.ts'
 
-type Complete=typeof completeJSON
-interface ResearchOptions {complete?:Complete|null;search?:Search|null;progress?:(message:string)=>void}
-type Obj=Record<string,unknown>
-function object(v:unknown):Obj{
-  if(!v||typeof v!=='object'||Array.isArray(v))throw Error('需要 JSON 对象')
-  return v as Obj
-}
-function text(v:unknown){
-  if(typeof v!=='string'||!v.trim()||/<think|https?:\/\/|建议(?:买入|卖出|清仓|加仓)/i.test(v))throw Error('请检查字段缺失、链接或交易指令')
-  return v.trim()
-}
-const label={macro:'政策',market:'行情',fundamental:'基本面',sentiment:'舆情',editor:'主编'}
-const actions:Action[]=['PASS','AGREE','ASK','INVITE','CHALLENGE','SEARCH','REVISE','SUPPORT']
-const regularSearch=()=>searchEnabled()?webSearch:null
-const localTime=(time:string)=>new Date(Date.parse(time)+8*3600_000).toISOString().slice(0,19).replace('T',' ')
+type Draft=ReportSection & {role:Expert}
+type Event={role:Expert;triggerIds:string[]}
+const actions:Action[]=['ASK','INVITE','CHALLENGE','SUPPORT','REVISE']
+const targeted=(action:Action)=>['ASK','INVITE','CHALLENGE'].includes(action)
 
-// Evidence IDs are contiguous inside each individual request. No global ID can
-// accidentally refer to another analyst's private set of documents.
-function packet(rows:Evidence[],input:ResearchInput){
-  const code=(id:string)=>'E'+(rows.findIndex(e=>e.id===id)+1)
-  const encode=(ids:string[])=>ids.filter(id=>rows.some(e=>e.id===id)).map(code)
-  const evidence=rows.map((e,i)=>({
-    id:'E'+(i+1),kind:e.kind,title:e.title,source:e.source,url:e.url,symbols:e.symbols,
-    publishedAt:localTime(e.publishedAt),retrievedAt:localTime(e.fetchedAt),baseline:e.baseline,
-    text:e.text,document:e.body?.text,locator:e.body?.locator,
-    related:e.relatedId?encode([e.relatedId]):undefined,
-  }))
-  function refs(value:unknown,required=true){
-    if(!Array.isArray(value)||(!value.length&&required))throw Error('请填写实际引用的 evidenceIds 数组')
-    const ids=value.map(id=>{
-      const match=typeof id==='string'?/^\[?E?(\d+)\]?$/i.exec(id.trim()):null
-      const row=match?rows[Number(match[1])-1]:rows.find(r=>r.id===id)
-      if(!row)throw Error('材料编号无效，只能引用 evidence 中实际存在的 id')
-      return row.id
-    })
-    const paired=rows.flatMap(e=>ids.includes(e.id)&&e.relatedId&&rows.some(r=>r.id===e.relatedId)?[e.relatedId]:[])
-    return unique([...ids,...paired])
-  }
-  function read(v:Obj,required=true){
-    const evidenceIds=refs(v.evidenceIds??[],required)
-    const summary=text(v.summary),full=text(v.full)
-    if(required||evidenceIds.length){
-      const issues=review([v.title,summary,full].join('\n'),rows.filter(r=>evidenceIds.includes(r.id)),input.date,input.holdings)
-      if(issues.length)throw Error(issues.join('。'))
+export async function independent(h:Harness,role:Expert):Promise<Draft|undefined>{
+  const session=new Session(h,role,'independent',h.initial)
+  return session.run({},v=>{
+    if(v.action==='PASS'&&!v.title){
+      h.warnings.push(labels[role]+' · '+text(v.summary))
+      return
     }
-    return {summary,full,evidenceIds}
-  }
-  const effectiveDates=rows.flatMap(e=>e.body?.kind==='policy'?
-    [...e.body.text.matchAll(/自(\d{4})年(\d{1,2})月(\d{1,2})日起(?:执行|实施|施行|生效)/g)].map(m=>{
-      const date=[m[1],m[2].padStart(2,'0'),m[3].padStart(2,'0')].join('-')
-      return {id:code(e.id),date,status:date<=input.date?'已到执行日期':'尚未到执行日期'}
-    }):[])
-  return {encode,refs,read,context:{date:input.date,mode:input.mode,holdings:input.holdings,profiles:input.dossiers,
-    previous:input.previous,changes:input.changes,effectiveDates,evidence}}
+    return {role,title:text(v.title),...session.copy(v)}
+  })
 }
 
-// One author's bad citation never switches another analyst to a scripted answer.
-async function request<T>(complete:Complete,instruction:string,context:Obj,parse:(v:Obj)=>T,log:string[],name:string){
-  let correction:Obj|undefined
-  for(let i=0;i<3;i++){
-    let answer:unknown
-    try{answer=await complete(voice+'\n'+instruction,JSON.stringify({...context,correction}),context.stage==='editor'?'max':'high')}
-    catch(error){
-      if(error instanceof ContextLimitError){
-        log.push(name+' · '+error.message)
-        throw error
+async function morning(h:Harness,sections:Draft[],messages:Message[]){
+  const strategy=h.options.strategy??'dynamic'
+  const decisions:Decision[]=[]
+  const queue:Event[]=[]
+  const open=new Set<string>()
+  const participants=sections.map(s=>s.role)
+  const max=6
+  const enqueue=(role:Expert,id:string)=>{
+    const waiting=queue.find(q=>q.role===role)
+    if(waiting)waiting.triggerIds.push(id)
+    else queue.push({role,triggerIds:[id]})
+  }
+  async function respond({role,triggerIds}:Event){
+    const session=new Session(h,role,'discussion',h.rows)
+    try{
+      const response=await session.run({triggerIds,sections:sections.map(session.encode),messages:messages.map(session.encode)},v=>{
+        if(v.action==='PASS')return
+        const action=actions.find(a=>a===v.action)
+        if(!action)throw Error('请指定讨论动作')
+        const request=typeof v.request==='string'&&v.request.trim()?text(v.request):undefined
+        const target=targeted(action)||request?participants.find(r=>r===v.target&&r!==role):undefined
+        if(!target&&targeted(action))throw Error('请指定在场的另一位专家')
+        const title=action==='REVISE'?text(v.title):undefined
+        return {action,target,title,request,...session.copy(v,!targeted(action))}
+      })
+      return {role,triggerIds,response}
+    }catch{
+      h.warnings.push(labels[role]+'本次复核未完成')
+      return {role,triggerIds,failed:true}
+    }
+  }
+  function accept({role,triggerIds,response,failed}:Awaited<ReturnType<typeof respond>>){
+    const decision:Decision={role,triggerIds,outcome:failed?'复核失败':response?'已回应':'无补充'}
+    decisions.push(decision)
+    if(!response)return
+    const id='m'+(messages.length+1)
+    decision.messageId=id
+    const msg:Message={id,role,triggerIds,stage:'discussion',sequence:h.nextSequence(),...response}
+    messages.push(msg)
+    const {action,target,title,request,...copy}=response
+    if(action==='REVISE'){
+      Object.assign(sections.find(s=>s.role===role)!,{title,...copy,messageId:id})
+      decision.outcome='修订原稿'
+    }
+    if(target){
+      enqueue(target,id)
+      open.add(id)
+    }
+    if(!targeted(action)){
+      // 接到补证后，最初提问的人有机会重新评估自己的稿件。
+      for(const trigger of triggerIds){
+        const request=messages.find(m=>m.id===trigger)!
+        if(open.delete(trigger)&&request.role!==target&&request.action&&targeted(request.action)){
+          enqueue(request.role as Expert,id)
+        }
       }
-      log.push(name+'请求或 JSON 格式异常')
-      if(i>0)break
-      continue
-    }
-    try{return parse(object(answer))}
-    catch(err){
-      const feedback=err instanceof Error?err.message:'未通过复核'
-      log.push(name+'第'+(i+1)+'稿退修 · '+feedback)
-      correction={feedback,priorDraft:answer,task:'只纠正有问题的证据、口径或格式，重新提交完整 JSON。数字若无依据则舍弃，不得改造数据。'}
     }
   }
-  throw Error(name+'未返回通过核验的结果')
-}
-
-async function investigate(role:Role,desk:EvidenceDesk,query:string,purpose:string,logs:SearchLog[],warnings:Set<string>){
-  if(/https?:\/\/|sk-[\w-]{12,}|[\w.-]+@[\w.-]+\.\w+/.test(query)||Array.from(query).length>10000)
-    throw Error('搜索词含非公开信息或超过接口容量')
-  const found=await desk.investigate(query,role,'lookup',warnings)
-  logs.push({role,query,purpose,ids:found.evidenceIds,status:found.summary})
-  return found
-}
-async function discover(input:ResearchInput,role:Role,rows:Evidence[],desk:EvidenceDesk,complete:Complete,
-  logs:SearchLog[],warnings:Set<string>,checks:string[],question?:string){
-  const context={...packet(rows,input).context,stage:'discovery',role,question}
-  const plan=await request(complete,focus[role]+planSkill,context,v=>{
-    if(typeof v.query!=='string')throw Error('缺少 query')
-    return {query:v.query.trim(),purpose:text(v.purpose)}
-  },checks,label[role]+'检索计划')
-  if(!plan.query){
-    logs.push({role,...plan,ids:[],status:'材料已足，未联网'})
-    return rows
+  let stop='仅一份可用研究，跳过晨会'
+  if(participants.length>1){
+    h.options.progress?.('研究晨会 · 交叉阅读独立研究')
+    if(strategy==='dynamic'){
+      // 所有人读取同一批原稿，静默退出不生成发言。随后只调度有触发事件的人。
+      await Promise.all(participants.map(role=>respond({role,triggerIds:[]}).then(accept)))
+    }
+    while(decisions.length<max&&(strategy==='round-robin'||queue.length)){
+      const i=strategy==='round-robin'?participants[decisions.length%participants.length]:queue[0].role
+      const event=queue.find(e=>e.role===i)
+      if(event)queue.splice(queue.indexOf(event),1)
+      h.options.progress?.('研究晨会 · '+labels[i]+'正在复核'+(event?'其他专家提出的问题':'研究成果'))
+      accept(await respond(event??{role:i,triggerIds:[]}))
+    }
+    stop=strategy==='round-robin'?'固定轮询结束':queue.length?'达到讨论上限':open.size?'暂无新增回应，保留待核实问题':'没有新的调查请求'
   }
-  const result=await investigate(role,desk,plan.query,plan.purpose,logs,warnings)
-  return [...new Set([...rows,...desk.rows.filter(e=>result.evidenceIds.includes(e.id))])]
+  const pending=[...new Set([...open,...queue.flatMap(e=>e.triggerIds)])]
+  if(pending.length)h.warnings.push('晨会仍有待复核内容，见 '+pending.join('、'))
+  return {strategy,decisions,stop,pending}
 }
 
-export async function askAnalyst(report:Report,index:number,role:Role,question:string,complete=completeJSON,search?:Search){
-  const point=report.insights?.[index]
-  if(!point||!roles.includes(role)||!question.trim())throw Error('无效的追问')
-  const research={...report,date:search?new Date(Date.now()+8*3600_000).toISOString().slice(0,10):report.date}
-  const desk=new EvidenceDesk(research,search)
-  let rows=[...new Set([...desk.rows.filter(e=>point.evidenceIds.includes(e.id)),...desk.forRole(role)])]
-  const logs:SearchLog[]=[],warnings=new Set<string>()
-  if(search&&report.mode==='live')rows=await discover(research,role,rows,desk,complete,logs,warnings,[],question)
-  if(!rows.length)throw Error('没有可引用的材料')
-  const p=packet(rows,research)
-  const reply=await request(complete,focus[role]+speech+'回答指定问题。只引用本轮可见材料。用户的前提也需要核实。',
-    {...p.context,stage:'question',role,question,point:point.fact,asOf:search?new Date().toISOString():report.createdAt},v=>p.read(v),[],label[role])
-  return {role,title:'追问',...reply,extra:desk.rows.filter(e=>!report.evidence.some(x=>x.id===e.id)),search:logs,warnings:[...warnings]}
-}
-
-export async function runResearch(input:ResearchInput, options:ResearchOptions={}):Promise<ResearchResult>{
-  const complete=options.complete===undefined?(modelEnabled()?completeJSON:null):options.complete
-  if(!complete){
+export async function runResearch(input:ResearchInput,options:Options={}):Promise<ResearchResult>{
+  if(options.complete===null||(!options.complete&&!options.chat&&(input.mode==='demo'||!modelEnabled()))){
     if(input.mode==='demo')return (await import('./demo.ts')).demoResearch(input)
     throw Error('真实日报需要启用模型，未生成替代文章')
   }
-  const search=input.mode==='live'?(options.search===undefined?regularSearch():options.search):null
-  const desk=new EvidenceDesk(input,search??undefined)
-  const {bridges,evidence}=prepare({...input,evidence:desk.rows})
-  desk.rows=evidence
-  if(!evidence.length)throw Error('没有可供核验的材料')
-  const warnings=new Set<string>(),checks:string[]=[],logs:SearchLog[]=[]
-  const progress=options.progress??(()=>{})
+  const h=new Harness(input,options)
+  options.audit?.(h)
+  if(!h.initial.length&&!h.search)throw Error('没有可供核验的材料')
   let finished=0
-  progress(search?'四位专家正在确定检索问题':'正在阅读本期材料')
-  const byRole=roles.map(role=>({role,rows:desk.forRole(role)}))
-  const drafts=await Promise.all(byRole.map(async({role,rows})=>{
-    if(search){
-      try{rows=await discover(input,role,rows,desk,complete,logs,warnings,checks)}
-      catch{warnings.add(label[role]+'未完成自主检索，使用已取得的材料研究')}
-      progress(label[role]+'正在分析 '+rows.length+' 份材料 · 已完成 '+finished+'/'+roles.length)
+  options.progress?.('三位专家正在独立研究持有与关注的公司')
+  const drafts=await Promise.all(experts.map(async role=>{
+    try{
+      const draft=await independent(h,role)
+      if(draft)h.findings.sections.push(draft)
+      return draft
     }
-    if(!rows.length){warnings.add(label[role]+'没有材料，跳过本轮');return}
-    const p=packet(rows,input)
-    try{
-      return await request(complete,focus[role]+independentSkill,
-        {...p.context,stage:'independent',role},v=>({role,title:text(v.title),...p.read(v)}),checks,label[role])
-    }catch{warnings.add(label[role]+'未通过复核，未采纳该专家稿件')}
-    finally{finished++;progress('独立研究已完成 '+finished+'/'+roles.length+' · 汇总研究依据')}
+    catch{h.warnings.push(labels[role]+'未通过复核，未采纳其稿件')}
+    finally{options.progress?.('独立研究 · 已完成 '+(++finished)+' / '+experts.length)}
   }))
-  const sections:ReportSection[]=drafts.filter((s):s is ReportSection=>!!s)
-  if(!sections.length)throw Error('所有专家均未通过复核，未生成替代文章')
-  const messages:Message[]=sections.map(({role,full,summary,evidenceIds},i)=>({id:'m'+(i+1),stage:'independent',role,full,summary,evidenceIds}))
-  const nextId=()=>'m'+(messages.length+1)
-  const queue:{role:Role;trigger?:Message}[]=sections.map(s=>({role:s.role}))
-  const turns=new Map<Role,number>()
-  function enqueue(role:Role,trigger:Message){
-    const pending=queue.find(q=>q.role===role)
-    if(pending)pending.trigger=trigger
-    else if((turns.get(role)??0)<2&&sections.some(s=>s.role===role))queue.push({role,trigger})
-  }
-  for(let turn=0;turn<6&&queue.length&&sections.length>1;turn++){
-    const {role,trigger}=queue.shift()!
-    turns.set(role,(turns.get(role)??0)+1)
-    progress('交叉复核 · '+label[role]+'分析师正在核对第 '+(turn+1)+' 条发言')
-    const p=packet(desk.rows,input)
-    const context={...p.context,stage:'discussion',role,triggerId:trigger?.id,
-      messages:messages.map(m=>({...m,evidenceIds:p.encode(m.evidenceIds)}))}
-    try{
-      const response=await request(complete,focus[role]+speech+crossSkill,context,v=>{
-        const action=actions.find(a=>a===v.action)
-        if(!action)throw Error('请填写有效 action')
-        const target=roles.find(r=>r===v.target&&r!==role)
-        if(!target&&['ASK','INVITE','CHALLENGE'].includes(action))throw Error('需要指定其他分析师')
-        return {...p.read(v,action==='SUPPORT'||action==='REVISE'),action,target,
-          title:action==='REVISE'?text(v.title??v.summary):undefined,
-          query:action==='SEARCH'?text(v.query??v.summary):undefined}
-      },checks,label[role]+'复核')
-      const {title,...rest}=response
-      const msg:Message={id:nextId(),role,stage:'discussion',...rest}
-      messages.push(msg)
-      if(msg.query){
-        msg.target='search'
-        const answer=await investigate(role,desk,msg.query,msg.summary,logs,warnings)
-        answer.id=nextId()
-        messages.push(answer);enqueue(role,answer)
-      }else if(msg.action==='REVISE'){
-        Object.assign(sections.find(s=>s.role===role)!,{title,summary:msg.summary,full:msg.full,evidenceIds:msg.evidenceIds})
-      }else if(response.target&&['ASK','INVITE','CHALLENGE'].includes(msg.action!))enqueue(response.target,msg)
-    }catch{warnings.add(label[role]+'本轮复核未完成，未采纳新发言')}
-  }
-  const p=packet(desk.rows,input)
-  const context={...p.context,stage:'editor',sections:sections.map(s=>({...s,evidenceIds:p.encode(s.evidenceIds)})),
-    messages:messages.map(m=>({...m,evidenceIds:p.encode(m.evidenceIds)}))}
-  progress('主编正在根据 '+desk.rows.length+' 份材料选题、撰写和核对原稿')
-  return await request(complete,editorSkill,context,v=>{
+  const sections=drafts.filter((s):s is Draft=>!!s)
+  if(!sections.length)throw Error('所有专家均未通过复核或未找到可引用的发现')
+  const messages:Message[]=sections.map((s,i)=>{
+    s.messageId='m'+(i+1)
+    return {...s,id:s.messageId,stage:'independent',sequence:h.nextSequence()}
+  })
+  const originals=structuredClone(sections)
+  h.findings={originals,sections,messages}
+  const meeting=await morning(h,sections,messages)
+  h.findings.meeting=meeting
+  options.progress?.('主编正在选题、补证与核对原稿')
+  return editReport(h,originals,sections,messages,meeting)
+}
+
+export async function editReport(h:Harness,originals:ReportSection[],sections:ReportSection[],messages:Message[],meeting:NonNullable<ResearchResult['meeting']>){
+  const input=h.input
+  const session=new Session(h,'editor','editor',h.rows)
+  const latest=sections.map(s=>s.messageId)
+  const context={validMessageIds:messages.filter(m=>latest.includes(m.id)||m.stage==='discussion'&&m.action!=='REVISE').map(m=>m.id),
+    originals:originals.map(session.encode),messages:messages.map(m=>{
+      // 原稿和当前稿已有全文。按 id 关联，避免传输两份内容，保留所有中间发言。
+      if(m.stage==='independent'||latest.includes(m.id))return {id:m.id,role:m.role,stage:m.stage,action:m.action,triggerIds:m.triggerIds,target:m.target,request:m.request}
+      return session.encode(m)
+    }),
+    sections:sections.map(session.encode),meeting}
+  const result=await session.run(context,v=>{
     if(!Array.isArray(v.paragraphs)||!v.paragraphs.length)throw Error('需要有引用的正文 paragraphs')
-    const insights=v.paragraphs.map(item=>{
-      const a=object(item),fact=text(a.text)
-      return {title:'',fact,reading:'',caveat:'',evidenceIds:p.refs(a.evidenceIds)}
+    const notes:string[]=[]
+    // 每个段落保留模型首选的原文。只有长正文逐字相同才合并转载，避免误合并同题报道。
+    const byId=new Map<string,string>()
+    const selected=new Map<string,string>()
+    function uniqueSources(ids:string[]){
+      return [...new Set(ids.map(id=>{
+        const key=byId.get(id)
+        if(!key)return id
+        if(!selected.has(key))selected.set(key,id)
+        return selected.get(key)!
+      }))]
+    }
+    const insights=v.paragraphs.map((item,index)=>{
+      const p=object(item),evidenceIds=session.refs(p.evidenceIds)
+      const value=String(p.chapter??'').trim().toLowerCase()
+      const chapter=chapters.find(c=>[c.id,c.title,c.number,Number(c.number).toString(),c.number+' '+c.title].includes(value))?.id
+      if(!chapter)throw Error('第'+(index+1)+'段请选择 chapter：business、macro 或 fundamental')
+      const fact=session.prose(p.text,evidenceIds)
+      const messageIds=Array.isArray(p.messageIds)?p.messageIds.filter((id):id is string=>context.validMessageIds.includes(id)):[]
+      if(Array.isArray(p.messageIds)&&messageIds.length!==p.messageIds.length)
+        notes.push('已略去失效的发言链接，原发言仍可在讨论中查看。')
+      let rates
+      if(Array.isArray(p.rates)&&p.rates.length>=2){
+        try{
+          rates=p.rates.slice(0,6).map(raw=>{
+            const rate=object(raw),label=text(rate.label),percent=rate.percent,ids=session.refs(rate.evidenceIds)
+            if(typeof percent!=='number'||!Number.isFinite(percent)||label.length>60||!ids.every(id=>evidenceIds.includes(id))||
+              review(label+' '+percent+'%',h.rows.filter(e=>ids.includes(e.id)),input.date,input.holdings).length)throw Error()
+            return {label,percent,evidenceIds:ids}
+          })
+        }catch{h.warnings.push('一组对照数据未通过数值或引用核验，已省略图表。')}
+      }
+      return {chapter,title:p.title?text(p.title):'',fact,reading:'',caveat:'',evidenceIds,messageIds,rates}
     })
-    const answer:ResearchResult={headline:text(v.headline),brief:text(v.brief),insights,
-      leadEvidenceIds:p.refs(v.leadEvidenceIds),watch:Array.isArray(v.watch)?v.watch.map(text):[],
-      author:'model',sections,messages,evidence:desk.rows,engine:'llm',bridges,
-      researchLog:logs,dossiers:input.dossiers,warnings:[...warnings,...checks],
-      ...(input.previous?{previousDate:input.previous.date}:{})}
-    const problems=checkReport(answer,input.date,input.holdings)
-    if(problems.length)throw Error(problems.join('。'))
+    insights.sort((a,b)=>chapters.findIndex(c=>c.id===a.chapter)-chapters.findIndex(c=>c.id===b.chapter))
+    const leadEvidenceIds=session.refs(v.leadEvidenceIds)
+    for(const e of h.rows){
+      const content=(e.body?.text??e.text).replace(/\s+/g,'')
+      if(!e.excerptOnly&&content.length>=180&&content.length<80000)byId.set(e.id,content)
+    }
+    const brief=session.prose(v.brief,leadEvidenceIds)
+    const lead=uniqueSources(leadEvidenceIds)
+    for(const p of insights){
+      p.evidenceIds=uniqueSources(p.evidenceIds)
+      for(const row of p.rates??[])row.evidenceIds=uniqueSources(row.evidenceIds)
+    }
+    const answer:ResearchResult={headline:text(v.headline),brief,insights,
+      leadEvidenceIds:lead,
+      author:'model',sections,originals,messages,meeting,evidence:h.rows,engine:'llm',
+      researchLog:h.logs,warnings:h.warnings}
+    // 模糊匹配只提醒阅读者，不能以此退掉一份有原文依据的日报。
+    h.warnings.push(...new Set([...notes,...checkReport(answer,input.date,input.holdings)]))
     return answer
-  },checks,'主编')
+  })
+  // 展示编号按阅读顺序排列，不受并行搜索完成顺序影响。
+  const order=new Set([...(result.leadEvidenceIds??[]),...result.insights!.flatMap(p=>p.evidenceIds),...h.rows.map(r=>r.id)])
+  const lookup=new Map(h.rows.map(e=>[e.id,e]))
+  result.evidence=[...order].map(id=>lookup.get(id)!)
+  return result
+}
+
+export async function askAnalyst(report:Report,index:number,role:Role,question:string,complete?:Options['complete'],search?:Options['search'],chat?:Options['chat']){
+  const point=report.insights?.[index]
+  if(!point||!question.trim())throw Error('无效的追问')
+  const input={...report,date:search?new Date(Date.now()+28800000).toISOString().slice(0,10):report.date}
+  const h=new Harness(input,{complete,search:search??null,chat})
+  const session=new Session(h,role==='market'||role==='sentiment'?'business':role,'question',h.rows)
+  const answer=await session.run({question,point:session.encode(point),reportDate:report.date},v=>session.copy(v))
+  return {role,title:'追问',...answer,extra:h.rows.filter(e=>!report.evidence.some(x=>x.id===e.id)),search:h.logs,warnings:h.warnings}
 }

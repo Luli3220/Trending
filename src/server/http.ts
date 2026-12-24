@@ -44,14 +44,8 @@ export function handler(ws: Workspace, staticRoot: string, dev?: DevServer) {
       if (path.startsWith('/api/')) {
         if (req.headers.origin && req.headers.origin !== 'http://'+host) throw new AppError(403,'不允许跨站访问')
         if (req.headers['sec-fetch-site'] === 'cross-site') throw new AppError(403,'不允许跨站访问')
-        if (path === '/api/progress' && method==='GET') return send(200,{message:ws.progress})
+        if (path === '/api/progress' && method==='GET') return send(200,ws.progressState())
         if (path === '/api/state' && method === 'GET') return send(200,ws.state())
-        if (path === '/api/search' && method === 'POST') {
-          const input=await body(req)
-          return send(200,await ws.search(input.symbol,input.rebuild??false))
-        }
-        const runMatch=/^\/api\/runs\/([\da-f-]+)$/.exec(path)
-        if (runMatch && method==='GET') return send(200,ws.searchRun(runMatch[1]))
         const question=/^\/api\/reports\/([\da-f-]+)\/ask$/.exec(path)
         if(question && method==='POST')return send(200,await ws.ask(question[1],await body(req)))
         const reportMatch = /^\/api\/reports\/([\da-f-]+)(\/export|\/original)?$/.exec(path)
@@ -72,10 +66,15 @@ export function handler(ws: Workspace, staticRoot: string, dev?: DevServer) {
           return
         }
         if (path === '/api/reports' && method === 'POST') {
-          await body(req)
+          const input=await body(req)
+          if(input.background===true){
+            ws.startGeneration()
+            return send(202,ws.state())
+          }
           await ws.generate()
         } else if (path === '/api/holdings' && method === 'POST') {
-          await ws.changeHolding((await body(req)).symbol,true)
+          const input=await body(req)
+          await ws.changeHolding(input.symbol,true,input.group,input.name)
         } else if (/^\/api\/holdings\/[^/]+$/.test(path) && method === 'DELETE') {
           await ws.changeHolding(decodeURIComponent(path.substring('/api/holdings/'.length)),false)
         } else if (path === '/api/schedule' && method === 'PUT') {

@@ -29,7 +29,7 @@ if (dev) {
   })
 }
 server.on('request', handler(ws,dist,vite?.middlewares))
-const tick = () => void ws.tick().catch(() => console.warn('自动任务没有完成，请查看来源状态或手动生成。'))
+const tick = () => void ws.tick().catch(() => console.warn('自动任务没有完成，请检查研究设置或手动生成。'))
 const timer = setInterval(tick,60_000)
 server.once('error', (e: NodeJS.ErrnoException) => {
   clearInterval(timer)

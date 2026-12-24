@@ -1,19 +1,9 @@
 import React, { useState } from 'react'
-import { Archive, ArrowRight, CalendarClock, Check, ChevronDown, Database, Layers3, Plus, RefreshCw } from 'lucide-react'
-import type { AppState, Security, SourceStatus } from '../contracts.ts'
+import { Archive, ArrowRight, CalendarClock, Bookmark, BriefcaseBusiness, Plus, X } from 'lucide-react'
+import type { AppState, Security, Group } from '../contracts.ts'
 import { Modal, when } from './Shared.tsx'
 
 type Schedule = AppState['schedule']
-const stateNames: Record<SourceStatus['state'], string> = {
-  pending: '待采集', ok: '已更新', stale: '数据过期', failed: '获取失败', unsupported: '暂不支持',
-}
-
-function formatInterval(min: number) {
-  if (min >= 1440 && !(min % 1440)) return min / 1440 + ' 天'
-  if (min >= 60 && !(min % 60)) return min / 60 + ' 小时'
-  return min + ' 分钟'
-}
-
 function ScheduleForm({ original, busy, save }: {
   original: Schedule; busy: boolean; save: (schedule: Schedule) => Promise<boolean>
 }) {
@@ -27,73 +17,66 @@ function ScheduleForm({ original, busy, save }: {
     <p className="muted">{enabled ? '每天最多自动生成一期。在设定时间之后启动服务时，若当天暂无日报，将自动补生成。' : '自动生成已关闭。仍可随时手动生成日报。'}</p>
     <label htmlFor="schedule-time">每天生成时间 · 北京时间</label>
     <input id="schedule-time" type="time" value={time} onChange={e => setTime(e.target.value)} disabled={busy || !enabled} required />
-    <p className="muted note">要在开盘前阅读，可设为 08:00。仅在本地服务运行时执行。</p>
+    <p className="muted note">这是开始研究的时间。请预留阅读前的研究时间，并保持本地服务运行。</p>
     <button className="primary" disabled={busy || !time || (enabled === original.enabled && time === original.time)}>保存设置</button>
   </form>
 }
 
-export function Manage({ app, busy, toggle, schedule, reload }: {
+export function Manage({ app, busy, toggle, schedule }: {
   app: AppState
   busy: boolean
-  toggle: (symbol: string, add: boolean) => Promise<boolean>
-  schedule: (schedule: Schedule) => Promise<boolean>
-  reload: () => void
+  toggle: (symbol:string,group?:Group,name?:string)=>Promise<boolean>
+  schedule: (schedule:Schedule)=>Promise<boolean>
 }) {
-  const [deleting, setDeleting] = useState<Security | null>(null)
-  const [waiting, setWaiting] = useState(false)
-  const [confirmError, setConfirmError] = useState(false)
+  const [deleting,setDeleting]=useState<Security>()
+  const [name,setName]=useState('')
+  const [symbol,setSymbol]=useState('')
+  const [group,setGroup]=useState<Group>('held')
+  const groups={held:'持有',watch:'关注'}
+  const list=Object.keys(groups) as Group[]
+  const hits=app.catalog.filter(h=>!app.holdings.some(c=>c.symbol===h.symbol)&&
+    (h.name.includes(name.trim())||h.symbol.includes(name.trim().toUpperCase()))&&h.symbol.includes(symbol.trim().toUpperCase()))
   return <>
-    <div className="page-title"><h1>持仓与定时</h1><p>按持仓匹配资料，同一行业的公共数据共享采集。</p></div>
+    <div className="page-title"><h1>我的公司</h1><p>持有和关注的公司都会进入每日研究。切换分组不会改动已发布的日报。</p></div>
     <div className="reading-grid settings">
       <section className="sheet holdings">
-        <div className="section-head"><h2><Layers3 size={19}/>管理持仓</h2><small>已添加 {app.holdings.length} / {app.catalog.length} 只</small></div>
-        <ul>{app.catalog.map(h => {
-          const included = app.holdings.some(i => i.symbol === h.symbol)
-          return <li key={h.symbol}>
-            <span className={'exchange ' + (h.symbol.endsWith('.HK') ? 'hk' : '')}>{h.symbol.endsWith('.HK') ? '港' : h.symbol.endsWith('.SZ') ? '深' : '沪'}</span>
-            <div><strong>{h.name}</strong><span>{h.symbol}</span></div>
-            {included ? <button aria-label={'移除' + h.name + h.symbol} className="remove" onClick={() => { setDeleting(h); setConfirmError(false) }} disabled={busy}>
-                <Check size={15}/>已添加<span> · 移除</span>
-              </button> : <button className="secondary" aria-label={'添加' + h.name + h.symbol} onClick={() => void toggle(h.symbol,true)} disabled={busy}><Plus size={15}/>添加</button>}
-          </li>
-        })}</ul>
+        <form className="company-form" onSubmit={async e=>{
+          e.preventDefault()
+          const pick=app.catalog.find(h=>h.symbol===name.trim().toUpperCase()&&!symbol.trim())
+          if(await toggle(pick?.symbol??symbol,group,pick?.name??name)){
+            setName('');setSymbol('')
+          }
+        }}>
+          <div className="section-head"><h2>添加公司</h2>
+            <div className="segmented">{list.map(g=><button key={g} type="button" aria-pressed={group===g} onClick={()=>setGroup(g)}>{groups[g]}</button>)}</div>
+          </div>
+          <div className="company-fields">
+            <label>公司名称<input required maxLength={80} value={name} placeholder="输入任意公司名称" onChange={e=>{if(app.catalog.some(h=>h.symbol===symbol&&h.name===name))setSymbol('');setName(e.target.value)}}/></label>
+            <label>证券代码 <small>选填</small><input maxLength={24} value={symbol} placeholder="例如 NVDA" onChange={e=>setSymbol(e.target.value.toUpperCase())}/></label>
+            <button disabled={busy||!name.trim()} className="primary"><Plus size={16}/>加入{groups[group]}</button>
+          </div>
+          {!!hits.length&&<div className="suggestions">{hits.slice(0,5).map(h=><button key={h.symbol} type="button" onClick={()=>{setName(h.name);setSymbol(h.symbol)}}>{h.name} <small>{h.symbol}</small></button>)}</div>}
+          <small>{app.mode==='demo'?'演示模式仅展示虚构公司的固定样稿。':'研究时会把公司名称、分组和代码发给模型。请核对上市地和代码。'}</small>
+        </form>
+        {list.map(g=>{
+          const members=app.holdings.filter(h=>(h.group??'held')===g)
+          const to=g==='held'?'watch':'held'
+          return <section key={g} className="bucket">
+            <h2>{g==='held'?<BriefcaseBusiness size={18}/>:<Bookmark size={18}/>}我{groups[g]}的公司 <small>{members.length}</small></h2>
+            {members.length?<ul>{members.map(h=><li key={h.symbol}>
+              <div><strong>{h.name}</strong>{!h.symbol.startsWith('@')&&<span>{h.symbol}</span>}</div>
+              <button className="link" disabled={busy} onClick={()=>void toggle(h.symbol,to)}>移至{groups[to]}</button>
+              <button className="icon-btn" disabled={busy} aria-label={'移除'+h.name} onClick={()=>setDeleting(h)}><X size={16}/></button>
+            </li>)}</ul>:<p className="muted">还没有{groups[g]}的公司</p>}
+          </section>
+        })}
       </section>
-      <ScheduleForm key={String(app.schedule.enabled) + app.schedule.time} original={app.schedule} save={schedule} busy={busy} />
+      <ScheduleForm key={String(app.schedule.enabled)+app.schedule.time} original={app.schedule} save={schedule} busy={busy}/>
     </div>
-    <section className="sheet feeds">
-      <div className="section-head">
-        <h2><Database size={18}/>数据源 <span className="count">{app.sources.length}</span></h2>
-        <button className="link" onClick={reload} disabled={busy}><RefreshCw size={14}/>刷新状态</button>
-      </div>
-      {app.sources.length ? <>
-        <p className="muted note">根据各来源的预计更新频率分别采集。展开一行可查看周期依据和异常说明，时间均为北京时间。</p>
-        <div className="feed-row headings"><span>来源与覆盖范围</span><span>检查间隔</span><span>上次成功</span><span>下次检查</span><span>状态</span></div>
-        {app.sources.map(s => <details key={s.id}>
-          <summary className="feed-row">
-            <span className="feed-name">{s.name}<small>{s.scope}</small></span>
-            <span>{formatInterval(s.intervalMinutes)}</span>
-            <span className="desktop-time">{when(s.lastSuccessAt)}</span>
-            <span className="desktop-time">{when(s.nextRunAt)}</span>
-            <span className={'source-state ' + s.state}>{stateNames[s.state]}</span>
-            <ChevronDown size={15}/>
-          </summary>
-          <div className="feed-note"><span className="mobile-time">上次成功 {when(s.lastSuccessAt)}　下次检查 {when(s.nextRunAt)}</span>{s.reason}</div>
-        </details>)}
-      </> : <p className="muted">添加持仓后会在这里显示采集计划。</p>}
-    </section>
-    {deleting && <Modal title="移除持仓" close={() => setDeleting(null)}>
-      <p>要从关注范围移除 {deleting.name}（{deleting.symbol}）吗？已有日报将保留。</p>
-      {confirmError && <p role="alert">移除未完成，请稍后重试。</p>}
-      <div className="button-row">
-        <button className="secondary" disabled={waiting} onClick={() => setDeleting(null)}>取消</button>
-        <button className="primary" disabled={waiting || busy} onClick={async () => {
-          setWaiting(true)
-          const ok = await toggle(deleting.symbol,false)
-          setWaiting(false)
-          if (ok) setDeleting(null)
-          else setConfirmError(true)
-        }}>确认移除</button>
-      </div>
+    {deleting&&<Modal title="移除公司" close={()=>setDeleting(undefined)}>
+      <p>确定移除{deleting.name}吗？历史日报会保留。</p>
+      <div className="button-row"><button className="secondary" onClick={()=>setDeleting(undefined)}>取消</button>
+        <button className="primary" disabled={busy} onClick={async()=>{await toggle(deleting.symbol);setDeleting(undefined)}}>确认移除</button></div>
     </Modal>}
   </>
 }
