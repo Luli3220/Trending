@@ -34,8 +34,8 @@ function Citations({ ids, report, openSource }: References & { ids: string[] }) 
   </span>
 }
 
-export function EvidenceDrawer({ report, selected, close }: {
-  report: Pick<Report,'evidence'>; selected: number; close: () => void
+function EvidenceDrawer({ report, selected, close }: {
+  report: Report; selected: number; close: () => void
 }) {
   const [active, setActive] = useState<number | null>(selected >= 0 ? selected : null)
   const item = active == null ? null : report.evidence[active]
@@ -223,8 +223,7 @@ function ResearchStory({report,openSource,canAsk}:References&{canAsk?:boolean}){
     </div>
     {points.map((p,i)=><article key={i} className="chapter">
       <div className="chapter-head"><span>0{i+1}</span><h3>{p.title}</h3>
-        <div className="chapter-actions"><a className="link" href={'#chat/from/'+report.id+'/'+i}><MessageCircleMore size={15}/>发起群聊</a>
-        {canAsk&&<button className="link" onClick={()=>setAsking(i)}><MessageCircleMore size={15}/>追问分析师</button>}</div>
+        {canAsk&&<button className="link" onClick={()=>setAsking(i)}><MessageCircleMore size={15}/>追问分析师</button>}
       </div>
       <p>{p.fact}</p>
       {bridges.filter(b=>points.findIndex(x=>x.evidenceIds.includes(b.id))===i).map(chart)}
@@ -263,7 +262,6 @@ export function Daily({ report, manage, goBack, backToToday, schedule, canAsk }:
           <span>{report.holdings.length} 只持仓 · {engine}</span>
           {!!report.usage?.thinkingConfirmed&&<span>深度思考已验证</span>}
           {report.mode === 'demo' && <span>模拟数据</span>}
-          <a href={'#chat/from/'+report.id}><MessageCircleMore size={14}/>讨论本期日报</a>
           <a href={'/api/reports/' + encodeURIComponent(report.id) + '/export'} download><Download size={14}/>导出日报</a>
         </div>
       </div>

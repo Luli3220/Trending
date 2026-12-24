@@ -45,19 +45,6 @@ export function handler(ws: Workspace, staticRoot: string, dev?: DevServer) {
         if (req.headers.origin && req.headers.origin !== 'http://'+host) throw new AppError(403,'不允许跨站访问')
         if (req.headers['sec-fetch-site'] === 'cross-site') throw new AppError(403,'不允许跨站访问')
         if (path === '/api/state' && method === 'GET') return send(200,ws.state())
-        if(path==='/api/chats'&&method==='GET')return send(200,ws.chats())
-        if(path==='/api/chats'&&method==='POST')return send(202,ws.sendChat(undefined,await body(req)))
-        const chat=/^\/api\/chats\/([a-f\d-]+)(?:\/(messages|stop|evidence))?$/.exec(path)
-        if(chat){
-          const [,id,action]=chat
-          if(method==='GET'&&!action){
-            const {evidence,holdings,mode,...room}=ws.chat(id)
-            return send(200,room)
-          }
-          if(method==='GET'&&action==='evidence')return send(200,ws.chat(id).evidence)
-          if(method==='POST'&&action==='messages')return send(202,ws.sendChat(id,await body(req)))
-          if(method==='POST'&&action==='stop'){ws.stopChat(id);return send(200,{ok:true})}
-        }
         if (path === '/api/search' && method === 'POST') {
           const input=await body(req)
           return send(200,await ws.search(input.symbol,input.rebuild??false))

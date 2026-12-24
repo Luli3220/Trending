@@ -115,28 +115,6 @@ export interface AppState {
   latest: Report | null
   mode: SourceMode
   modelEnabled: boolean
-  webEnabled?:boolean
   schedule: { enabled: boolean; time: string } // 北京时间 HH:mm，进程启动期间执行
   busy: boolean
-}
-
-export type ChatScope = 'all'|'official'|'filings'
-export type ChatPost={
-  id:number; round:number; at:string; speaker:Role|'user'|'search'|'group'|'system'
-  text:string; refs:string[]; reason?:string; rules?:boolean
-}
-export interface ChatSummary {
-  id:string; title:string; updated:string; round:number; status:'active'|'done'|'stopped'|'error'
-}
-export interface Chat extends ChatSummary {
-  source?:{date:string; headline:string; point?:string; ids:string[]}
-  participants:Role[]; scope:ChatScope; web:boolean
-  posts:ChatPost[]
-  progress?:string
-  usage?:Usage
-}
-export interface ChatRecord extends Chat {
-  evidence:Evidence[]
-  holdings:Security[]
-  mode:SourceMode
 }

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowRight, MessagesSquare, Newspaper, FileSearch, History, Settings2, CalendarClock, Check, CircleHelp, LoaderCircle, NotebookText, RotateCw, X } from 'lucide-react'
+import { ArrowRight, Newspaper, FileSearch, History, Settings2, CalendarClock, Check, CircleHelp, LoaderCircle, NotebookText, RotateCw, X } from 'lucide-react'
 import type { AppState, Report, Security } from '../contracts.ts'
 import { Brand } from './Illustration.tsx'
 import { ArchivePage, Manage } from './Manage.tsx'
@@ -9,11 +9,10 @@ import { Modal } from './Shared.tsx'
 import './style.css'
 import './edition.css'
 
-import { ChatPage } from './Chat.tsx'
 import { SearchPage } from './Search.tsx'
 
-const pages = { daily: '持仓日报', chat: '投研群聊', search: '企业检索', archive: '历史日报', manage: '持仓与定时' }
-const navIcons = { daily: Newspaper, chat: MessagesSquare, search: FileSearch, archive: History, manage: Settings2 }
+const pages = { daily: '持仓日报', search: '企业检索', archive: '历史日报', manage: '持仓与定时' }
+const navIcons = { daily: Newspaper, search: FileSearch, archive: History, manage: Settings2 }
 type Page = keyof typeof pages
 const route = () => location.hash.slice(1) || 'daily'
 const change = (page: string) => { location.hash = page }
@@ -69,7 +68,7 @@ function App() {
   const requestId = useRef(0)
   const locked = useRef(false)
   const archiveId = hash.startsWith('archive/') ? hash.slice(8) : ''
-  const page: Page = hash==='chat'||hash.startsWith('chat/')?'chat':hash==='search'||hash.startsWith('search/')?'search':archiveId || hash === 'archive' ? 'archive' : hash === 'manage' ? 'manage' : 'daily'
+  const page: Page = hash==='search'||hash.startsWith('search/')?'search':archiveId || hash === 'archive' ? 'archive' : hash === 'manage' ? 'manage' : 'daily'
   useEffect(() => {
     const onHash = () => {
       window.scrollTo(0,0)
@@ -147,7 +146,7 @@ function App() {
         </nav>
         <div className="top-tools">
           <button className={'mode '+app.mode} onClick={() => setInfo(true)}><span/>{app.mode === 'demo' ? '演示模式' : app.modelEnabled?'在线研究':'公开资料'} <CircleHelp size={13}/></button>
-          {page==='chat'?<a className="primary" href="#daily"><Newspaper size={16}/>返回日报</a>:generationButton}
+          {generationButton}
         </div>
       </div>
     </header>
@@ -165,7 +164,6 @@ function App() {
           <p>先添加持仓，再生成日报。望潮会查公告、政策和市场讨论，说明哪些变化影响你的持仓。</p>
           {app.holdings.length ? generationButton : <button className="primary" onClick={manage}>管理持仓 <ArrowRight size={15}/></button>}
         </div>
-        : page === 'chat' ? <ChatPage key={hash} app={app} hash={hash} request={request}/>
         : page === 'search' ? <SearchPage app={app} id={hash.slice(7)} request={request} refresh={refresh}/>
         : page === 'archive' ? archiveId ? <ArchivedReport key={archiveId} id={archiveId}/> :
           <ArchivePage reports={app.reports} open={id => change('archive/'+id)} latest={latest}/> :
