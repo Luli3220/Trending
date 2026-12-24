@@ -1,3 +1,4 @@
+// Offline demonstration only. Never use an example as a live research result.
 import type { Evidence, Message, ReportSection, ResearchInput, Role } from '../contracts.ts'
 import { dateCN } from '../data/model.ts'
 import { first, ids, trim, unique } from './evidence.ts'
@@ -18,18 +19,6 @@ const isDraft = (s: string) => /征求意见|草案/.test(s)
 const sentence = (s: string) => /[。！？…]$/.test(s) ? s : s + '。'
 const textOf = (items: Evidence[]) => items.map(e => e.text).join('\n')
 const date = (e: Evidence) => dateCN(Date.parse(e.publishedAt))
-const day = (e: Evidence) => date(e).slice(5).replace('-', '月') + '日'
-
-// 不拼接跨日快照，不截断单条报价。行情源的标题已标明相对前收盘的涨跌幅。
-function quotes(rows: Evidence[]) {
-  const lead = rows[0]!
-  const changes = rows.filter(e => date(e) === date(lead) && / · [+-][\d.]+%$/.test(e.title))
-    .map(e => e.title.replace(' · ', ' '))
-  const summary = day(lead) + '快照（较前收盘）' + changes.slice(0, 3).join('、')
-  if (changes.length && summary.length <= 63) return summary
-  return day(lead) + '，' + first(lead)
-}
-
 function relativePrice(e: Evidence) {
   // 只在同一条结构化收盘材料明确写出两组涨跌时计算。
   const pair = e.text.match(/^([^，。]{1,20})收(涨|跌)\s*([\d.]+)%[，,](.+?)同期(上涨|下跌)\s*([\d.]+)%/)
@@ -50,8 +39,8 @@ export function independent(role: Role, rows: Evidence[]): ReportSection {
       full: `截至本次采集，${empty[role]}。\n\n后续核查建议：${guidance[role]}`, evidenceIds }
   }
   const facts = unique(rows.map(e => first(e)))
-  const live = lead.mode === 'live'
-  const detail = unique(rows.map(e => (live ? date(e) + '　' : '') + trim(e.text.trim() || e.title, 180))).join('\n\n')
+  if(rows.some(e=>e.mode!=='demo'))throw Error('仅允许演示数据')
+  const detail = unique(rows.map(e => trim(e.text.trim() || e.title, 180))).join('\n\n')
   let title = ''
   let summary = first(lead)
   let caveat = guidance[role]
@@ -93,7 +82,6 @@ export function independent(role: Role, rows: Evidence[]): ReportSection {
     title = !rel.length ? '行情快照与前收盘对比' :
       markets.length > 1 ? 'A 股和港股各看本地基准' : '个股与大盘同场比较'
     if (rel.length) summary = rel.slice(0, 2).join('，')
-    else if (live) summary = quotes(rows)
     else if (facts.length > 1) summary = facts.slice(0, 2).join('。')
   } else {
     if (!rows.some(e => e.kind === 'community')) {
@@ -107,9 +95,6 @@ export function independent(role: Role, rows: Evidence[]): ReportSection {
       title = '关注度不代表看涨或看跌'
       summary += '，仅反映关注度，无法判断观点方向'
     } else title = /全国降价/.test(detail) ? '门店优惠能否推及全国？' : '哪些说法还缺旁证？'
-  }
-  if (live && summary.length > 63) {
-    summary = role === 'sentiment' ? title : date(lead) + '，' + title + '，详见原始材料'
   }
   return { role, title, summary: sentence(trim(summary, 64)), full: detail + '\n\n' + caveat, evidenceIds }
 }
@@ -182,46 +167,9 @@ export function discuss(role: Role, history: Message[], rows: Evidence[], trigge
 }
 
 // 可能同时收到当日行情与近一个月的披露。按材料自身的日期选题，跨日时标出各自日期。
-function liveEditorial(recent: Evidence[], input: ResearchInput) {
-  const filing = recent.find(e=>e.kind==='filing' && e.text.includes('复算单月同比')) ?? recent.find(e => e.kind === 'filing')
-  const snapshots = recent.filter(e => e.kind === 'quote')
-  const quote = snapshots[0]
-  const preferFiling = filing && (!quote || date(filing) >= date(quote))
-  const lead = preferFiling ? filing : quote ?? recent[0]!
-  const name = input.holdings.find(h => lead.symbols.includes(h.symbol))?.name ?? ''
-  const prefix = (date(lead).startsWith(input.date.slice(0, 4)) ? day(lead) : date(lead)) + '｜'
-  let headline = prefix + lead.title
-  if (preferFiling) {
-    const label = prefix + name + '披露'
-    headline = label + '《' + lead.title + '》'
-    if (headline.length > 36) headline = label + '公司公告，条款待核对'
-  } else if (quote) {
-    headline = prefix + name + (snapshots.length > 1 ? '等持仓' : '') + '行情快照'
-  } else if (headline.length > 36) headline = prefix + name + '持仓相关资料摘录'
-
-  const filingBrief = filing && (filing.body ? first(filing).replace(/PDF 摘录$/, '') : date(filing) + '，' + first(filing))
-  const marketBrief = quote && quotes(snapshots)
-  const parts = preferFiling ? [filingBrief, marketBrief] : [marketBrief, filingBrief]
-  if (!filing && !quote) {
-    if (lead.kind === 'news' && !recent.some(e => e.kind === 'community')) parts.push('仅媒体报道，暂无社区样本')
-    else if (lead.kind === 'community' && /人气榜排序/.test(lead.text)) parts.push('人气榜仅反映关注度，无法判断观点方向')
-    else parts.push(first(lead))
-  }
-  let brief = ''
-  for (const part of parts) {
-    if (part && brief.length + sentence(part).length <= 125) brief += sentence(part)
-  }
-  if (filing && /仅获取公告索引/.test(filing.text) && brief.length <= 103) brief += '公告仅收录索引，具体条款待核对原文。'
-  const watch = []
-  if (filing) watch.push('核对公告附件中的适用范围、关键日期和经营影响。')
-  if (quote) watch.push('按各市场的报价时间核对基准走势，快照可能有延迟。')
-  if (!watch.length) watch.push('继续核实原始发布材料及适用范围。')
-  return { headline, brief: brief || '材料详见下方原文，现有信息不足以判断经营影响。', watch }
-}
-
 export function editorial(sections: ReportSection[], rows: Evidence[], input: ResearchInput) {
   const recent = [...rows].sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
-  if (input.mode === 'live' && recent.length) return liveEditorial(recent, input)
+  if (input.mode !== 'demo') throw Error('演示脚本不得用于真实日报')
   const policy = recent.find(e => e.kind === 'policy')
   const filing = recent.find(e => e.kind === 'filing')
   const industry = recent.find(e => e.kind === 'industry')

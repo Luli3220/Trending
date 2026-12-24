@@ -1,3 +1,4 @@
+import type { Dossier } from './search/profile.ts'
 import type { Usage } from './server/usage.ts'
 import type { SearchMeta } from './search/index.ts'
 // 所有对外时间为 ISO 8601 字符串，交易日、报告日期均为北京时间 YYYY-MM-DD。
@@ -83,14 +84,21 @@ export interface Insight {
   caveat:string
   evidenceIds:string[]
 }
+export interface SearchLog { role:Role; query:string; purpose:string; ids:string[]; status:string }
 export interface ResearchInput {
-  previous?: Pick<Report, 'date'|'headline'|'watch'>
+  dossiers?: Dossier[]
+  changes?: {issuer:string; freshTitles:string[]; count:number}[]
+  previous?: Pick<Report, 'date'|'headline'|'watch'|'brief'>
   date: string
   holdings: Security[]
   evidence: Evidence[]
   mode: SourceMode
 }
 export interface ResearchResult {
+  dossiers?:Dossier[]
+  researchLog?:SearchLog[]
+  leadEvidenceIds?:string[]
+  author?:'model'|'demo'
   insights?: Insight[]
   bridges?: SalesBridge[]
   previousDate?:string
@@ -122,6 +130,7 @@ export interface AppState {
   latest: Report | null
   mode: SourceMode
   modelEnabled: boolean
+  searchEnabled?:boolean
   schedule: { enabled: boolean; time: string } // 北京时间 HH:mm，进程启动期间执行
   busy: boolean
 }

@@ -1,12 +1,7 @@
 import type { Evidence, Message, ResearchInput, Role } from '../contracts.ts'
 
 export const roles: Role[] = ['macro', 'fundamental', 'market', 'sentiment']
-export const focus = {
-  macro: '宏观政策。区分草案、公布日和生效日，逐项核对适用对象、门槛、过渡期与企业已知条件。点明首个受影响的环节和传到公司的必要条件。不能把补贴当成利润，政策延续须标注原始日期。',
-  fundamental: '企业基本面。优先使用各公司最新产销、交付、财报指标。列出各公司最重要的观察，分清单位、期间、批发与交付、集团与品牌。围绕最有解释力的一组差异，拆解量价、区域或车型贡献，给出证据支持的解释和替代解释。使用复算结果，不能把海外出货当作国内零售。下一份什么数据能区分两种解释？',
-  market: '盘面。仅按同市场、同一时间段比较个股与基准。先核对时区与发布先后。缺基准或成交量时明说缺项。涨跌与消息同时发生不能证明因果，不以收盘后公告解释当日涨跌。',
-  sentiment: '舆情。用帖子正文提取一条可核验的主张。注明原始样本、城市和适用范围，区分转发与独立印证。清楚交代可确认的最小范围和能推翻判断的材料，不复述个人信息。只代表本次抽取的少量样本，不能把热度或个人猜测当作事实或总体态度。',
-}
+
 const domains: Record<Role, Evidence['kind'][]> = {
   macro: ['policy'], fundamental: ['filing', 'industry'],
   market: ['quote'], sentiment: ['community', 'news'],
@@ -23,7 +18,7 @@ export class EvidenceDesk {
   rows: Evidence[] = []
   private seen = new Set<string>()
   private cache = new Map<string, Message>()
-  private budget = 2
+  private pending = new Map<string, Promise<Message>>()
   private readonly input: ResearchInput
   private readonly search?: Search
 
@@ -59,21 +54,28 @@ export class EvidenceDesk {
         if (!group.has(key)) group.set(key, row)
       }
       const paired=rows.filter(e=>e.relatedId || rows.some(r=>r.relatedId===e.id))
-      return [...new Set([...paired,...group.values(), ...rows])].slice(0,
-        kind === 'community' ? 20 : kind === 'filing' ? 25 : 6)
+      return [...new Set([...paired,...group.values(), ...rows])]
     })
   }
 
   async investigate(question: string, requester: Role, id: string, warnings: Set<string>): Promise<Message> {
     const key = question.replace(/[\p{P}\s]/gu, '').toLowerCase()
-    const saved = this.cache.get(key)
-    if (saved) return { ...saved, id, target: requester }
+    const saved=this.cache.get(key)
+    if(saved)return {...saved,id,target:requester}
+    let job=this.pending.get(key)
+    if(!job){
+      job=this.find(question,key,requester,id,warnings)
+      this.pending.set(key,job)
+    }
+    try{return {...await job,id,target:requester}}finally{this.pending.delete(key)}
+  }
 
+  private async find(question:string,key:string, requester:Role,id:string,warnings:Set<string>):Promise<Message>{
     const words = key.match(/[a-z\d]{2,}/g) ?? []
     // 连续双字比单字具有更好的区分度。
     const terms = unique([...key.matchAll(/(?=([\p{Script=Han}]{2}))/gu)].map(m => m[1]!)
       .concat(words))
-    const ranked = this.rows.map(e => {
+    const ranked = this.rows.filter(e=>!e.id.startsWith('web-')).map(e => {
       const score = (v:string) => terms.filter(term => v.toLowerCase().includes(term)).length
       const title = score(e.title)
       let best = e.text
@@ -93,26 +95,26 @@ export class EvidenceDesk {
 
     let scope = '已检查本期材料'
     let web: Evidence[] = []
-    if (this.search && this.budget > 0) {
-      this.budget--
+    if (this.search) {
       try {
-        const known = new Set(this.rows.map(e=>e.url).filter(Boolean))
+        const known = new Map(this.rows.filter(e=>e.url).map(e=>[e.url,e]))
+        const existing:Evidence[]=[]
         const fresh = (await this.search(question)).filter(e => {
           if (!e.url) return true
-          if (known.has(e.url)) return false
-          known.add(e.url)
+          if (known.has(e.url)){existing.push(known.get(e.url)!);return false}
+          known.set(e.url,e)
           return true
         })
-        web = this.include(fresh.slice(0, 2))
-        scope = web.length ? '补查得到以下线索，网页摘要仍需核对原文' : '补查没有带来新的可用材料'
+        web = [...new Set([...existing.filter(e=>this.seen.has(e.id)&&!local.some(r=>r.id===e.id)),...this.include(fresh)])]
+        scope = web.length ? '取得以下补充材料，缺正文时仅作线索' : '补查没有带来新的可用材料'
       } catch {
         warnings.add('一次网络补查未完成，相关结论只引用已有材料。')
         scope = '网络补查暂时不可用，已检查本期材料'
       }
-    } else if (this.search) scope = '已达到本期两次联网补查上限，仅检查现有材料'
+    }
 
-    const found = [...web, ...local]
-    const summary = found.length ? trim((web.length ? '新增线索 · ' : '本期材料 · ') + found[0]!.title, 60) : '本期未找到可核对的材料，保留问题。'
+    const found = [...web, ...local.filter(r=>!web.some(e=>e.id===r.id))]
+    const summary = found.length ? trim((web.length ? '补查 · ' : '本期材料 · ') + found[0]!.title, 60) : '本期未找到可核对的材料，保留问题。'
     const full = [`委托问题：${question}`, scope + '。', ...found.map(e =>
       `《${e.title}》\n${trim(e.text, 260)}`)].join('\n\n')
     const response: Message = { id, role: 'search', stage: 'discussion', target: requester,

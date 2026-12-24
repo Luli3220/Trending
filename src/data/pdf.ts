@@ -158,10 +158,10 @@ export function filingMaterial(item:Material,doc:Document):Material {
       locator:'PDF 共 '+total+' 页'+(truncated?'，截取前 '+pages.length+' 页内文本，最多 8 万字符':'，已提取全部页面的文本层')}}
 }
 
-export async function extractFiling(item:Material,signal:AbortSignal):Promise<Material> {
+export async function extractFiling(item:Material,signal:AbortSignal,timeout=12_000):Promise<Material> {
   if(item.body||signal.aborted||!item.url||!/^https:\/\/static\.cninfo\.com\.cn\/finalpage\/\d{4}-\d\d-\d\d\/[\w-]+\.pdf$/i.test(item.url))return item
   try{
-    const timer=AbortSignal.any([signal,AbortSignal.timeout(12_000)])
+    const timer=AbortSignal.any([signal,AbortSignal.timeout(timeout)])
     const bytes=await download(item.url,timer)
     if(!bytes)return item
     const doc=await parse(bytes,timer)

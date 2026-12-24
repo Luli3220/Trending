@@ -62,3 +62,8 @@
 .question+p{color:#88552f;margin-top:14px}
 .chapter-head button{margin-left:auto;padding:6px 10px;background:var(--pale);border-radius:8px;align-self:center}
 .chapter-head button:hover{background:#d8ede2;text-decoration:none}
+.search-audit{margin-top:15px;border-top:1px solid var(--line);padding:12px 0;overflow-wrap:anywhere}
+.search-audit p{line-height:1.6;font-size:13px;margin-block:6px}
+.search-audit .citations{margin-top:10px}
+.storybook .section-tools{justify-content:flex-start;gap:10px}
+.storybook .section-tools .citations>span{display:none}

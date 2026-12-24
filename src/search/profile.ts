@@ -92,13 +92,13 @@ export async function peers(stock:Security,signal:AbortSignal):Promise<Group> {
 }
 
 async function annual(stock:Security,now:number) {
-  const signal=AbortSignal.timeout(28_000)
+  const signal=AbortSignal.timeout(180_000)
   const rows=await disclosures(stock.symbol,now,signal,true)
   const found=rows.sort((a,b)=>b.publishedAt.localeCompare(a.publishedAt)).find(r=>
     Date.parse(r.publishedAt)<=now && /年度报告|年度報告|年報|中期报告|中期報告/.test(r.title)
     && !/摘要|英文|公告|说明|意见|审计|提示/.test(r.title))
   if (!found) return
-  const doc=await extractFiling(found,signal)
+  const doc=await extractFiling(found,signal,165_000)
   const start=doc.body?.text.split('【第11页】')[0].replace(/\s+/g,'') ?? ''
   if (start.includes(stock.symbol.split('.')[0]) || issuerMatches(stock.issuerId,start)) return doc
 }

@@ -1,3 +1,5 @@
+import type {Evidence,Security} from '../contracts.ts'
+import {createHash} from 'node:crypto'
 import type { DataProvider, Kind, Material } from './model.ts'
 import { dateCN, resolve, TooManyRequests } from './model.ts'
 import { collectPosts } from './community.ts'
@@ -267,4 +269,34 @@ const eastNotices:DataProvider = {
         url:'https://data.eastmoney.com/notices/detail/'+code+'/'+row.art_code+'.html'}]
     })
   },
+}
+
+// Reuse the quote provider for consistent timestamps and comparison windows.
+export async function marketContext(holdings:Security[],now:number):Promise<Evidence[]>{
+  const universe:Record<string,string>={}
+  for(const h of holdings){
+    if(h.symbol.endsWith('.HK'))universe.hkHSI='恒生指数'
+    else Object.assign(universe,{sh000300:'沪深300',sz399976:'新能源车指数',
+      sh601633:'长城汽车',sh600104:'上汽集团',sh601127:'赛力斯'})
+  }
+  for(const h of holdings)delete universe[h.symbol.slice(-2).toLowerCase()+h.symbol.split('.')[0]]
+  if(!Object.keys(universe).length)return []
+  const data=await get('https://qt.gtimg.cn/q='+Object.keys(universe).join(','),AbortSignal.timeout(10000),undefined,'gb18030')
+  const rows:Evidence[]=[]
+  for(const line of data.split(';')){
+    const ticker=line.match(/v_(\w+)=/)?.[1]
+    if(!ticker||!Object.hasOwn(universe,ticker))continue
+    const vals=line.split('"')[1]?.split('~')??[]
+    if(vals[2]!==ticker.slice(2)||!vals[32]||!Number.isFinite(Number(vals[32]))||!(Number(vals[3])>0))continue
+    if(ticker!=='sz399976'&&vals[1]!==universe[ticker])continue
+    let publishedAt:string
+    try{publishedAt=quoteDate(vals[30])}catch{continue}
+    const age=now-Date.parse(publishedAt)
+    if(age < -60000 || age>7*86400_000)continue
+    const title=universe[ticker]+'（'+ticker+'）',change=Number(vals[32])
+    rows.push({id:'benchmark-'+createHash('sha256').update(line).digest('hex').slice(0,20),kind:'quote',
+      title,source:'腾讯证券 · 市场参照',mode:'live',symbols:[],publishedAt,fetchedAt:new Date(now).toISOString(),
+      url:'https://gu.qq.com/'+ticker,text:title+' 较前收盘变动 '+change+'%，仅作同市场同时段的比较。'})
+  }
+  return rows
 }

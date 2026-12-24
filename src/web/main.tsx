@@ -61,6 +61,20 @@ function Loading() {
 function App() {
   const [app, setApp] = useState<AppState>()
   const [writing,setWriting] = useState('')
+  const [progress,setProgress] = useState('')
+  useEffect(()=>{
+    if(writing!=='reports'&&!app?.busy){setProgress('');return}
+    let active=true
+    const tick=async()=>{
+      try{
+        const r=await request<{message:string}>('progress')
+        if(active)setProgress(r.message)
+      }catch{/* The report request handles network errors. */}
+    }
+    void tick()
+    const interval=setInterval(tick,3000)
+    return ()=>{active=false;clearInterval(interval)}
+  },[writing,app?.busy])
   const [error,setError] = useState('')
   const [info,setInfo] = useState(false)
   const [toast,setToast] = useState('')
@@ -132,7 +146,7 @@ function App() {
   const report = app.latest
   const changed = report && symbols(report.holdings) !== symbols(app.holdings)
   const generate = () => void mutate('reports','POST',{},'日报已生成')
-  const generationButton = <button className="primary generate" onClick={generate} disabled={disabled || !app.holdings.length}
+  const generationButton = <button className="primary generate" onClick={generate} disabled={disabled || !app.holdings.length || (app.mode==='live'&&!app.modelEnabled)}
       title={!app.holdings.length ? '请先添加持仓' : '按当前持仓生成，更新今日的日报'}>
       {generating ? <LoaderCircle className="spin" size={15}/> : <RotateCw size={15}/>}{generating ? '生成中' : report && !changed && report.date === new Date(Date.now()+28800000).toISOString().slice(0,10) ? '更新今日日报' : '生成日报'}
     </button>
@@ -152,14 +166,15 @@ function App() {
     </header>
     {error && <div role="alert" className="error-bar">{error}<button className="icon-btn" aria-label="关闭错误提示" onClick={()=>setError('')}><X size={16}/></button></div>}
     <main className="page content">
-      {generating && <div className="notice" role="status"><LoaderCircle className="spin" size={17}/>正在检索持仓并撰写日报。{app.modelEnabled?'模型研究可能需要几分钟。':''}生成结束前可继续阅读上一版。</div>}
+      {app.mode==='live'&&!app.modelEnabled&&<div className="notice">未启用模型。可继续查看资料和历史，开启模型后才能生成真实日报。</div>}
+      {generating && <div className="notice" role="status"><LoaderCircle className="spin" size={17}/>{progress||'正在检索持仓并撰写日报'}。{app.modelEnabled?'深度研究会检索、复核并撰稿，可能需要数分钟。':''}生成结束前可继续阅读上一版。</div>}
       {changed && page === 'daily' && !generating && <div className="notice">
         <span>持仓已变更。正在展示的日报保留了生成时的持仓。</span>
         {app.holdings.length > 0 ? <button className="link" disabled={disabled} onClick={generate}>按新持仓生成<ArrowRight size={15}/></button>
           : <button className="link" onClick={manage}>添加持仓<ArrowRight size={15}/></button>}
       </div>}
       {page === 'daily' ? report ?
-        <Daily key={report.createdAt} report={report} manage={manage} backToToday={latest} schedule={app.schedule} canAsk={app.modelEnabled}/> :
+        <Daily key={report.createdAt} report={report} manage={manage} backToToday={latest} schedule={app.schedule} canAsk={app.modelEnabled} canSearch={app.searchEnabled}/> :
         <div className="empty sheet"><NotebookText size={36}/><h2>{app.holdings.length ? '准备第一期日报' : '添加第一只持仓'}</h2>
           <p>先添加持仓，再生成日报。望潮会查公告、政策和市场讨论，说明哪些变化影响你的持仓。</p>
           {app.holdings.length ? generationButton : <button className="primary" onClick={manage}>管理持仓 <ArrowRight size={15}/></button>}
@@ -176,7 +191,7 @@ function App() {
     {toast && <div className="toast" role="status"><Check size={15}/>{toast}</div>}
     {info && <Modal title="当前研究环境" close={() => setInfo(false)}>
       <p>{app.mode === 'demo' ? '当前使用模拟资料演示研究过程。数字、事件和企业披露仅作示例。' : '当前按各来源的刷新周期读取公开资料。缺失、延迟和失败的来源可在数据源页面查看。'}</p>
-      <p>{app.modelEnabled ? '模型分析已开启。生成报告可能消耗 API 额度，遇到异常时会尝试使用本地规则。' : '当前使用本地规则生成分析，不调用研究模型。'}</p>
+      <p>{app.modelEnabled ? '模型分析已开启。生成报告可能消耗 API 额度，未通过核验的内容将退修或舍弃。' : '当前未启用模型，仅演示模式可用样例。'}</p>
       <p>同一天重新生成将更新当期日报。自动生成仅在服务运行期间执行。</p>
       <div className="button-row"><button className="secondary" onClick={()=>{setInfo(false);manage()}}>持仓与数据源 <ArrowRight size={14}/></button></div>
     </Modal>}

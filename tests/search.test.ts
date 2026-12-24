@@ -9,7 +9,7 @@ import {buildDossier,extractFacts,identity,peers,Profiles} from '../src/search/p
 import {sales,screen} from '../src/search/audit.ts'
 import {Workspace} from '../src/server/service.ts'
 import {measure,modelReceipt,searchReceipt} from '../src/server/usage.ts'
-import {verifyFigures} from '../src/research/check.ts'
+import {checkReport} from '../src/research/check.ts'
 import {runResearch} from '../src/research/index.ts'
 
 process.env.WC_SEARCH='0'
@@ -136,20 +136,16 @@ test('独立重检与建档不改写日报，移除后可回放；跨用户和�
   assert.throws(()=>new Workspace(db,'live').searchRun(found.id))
 })
 
-test('不支持的金额、数量与跟踪问题回退，原发言保持不变',async()=>{
+test('不支持的金额、数量与跟踪问题返回错误，原稿保持不变',()=>{
   const e={...filing('1','企业简报'),text:'月销量 500,170 辆，累计同比 -1.44%。'}
-  const result=await runResearch({holdings:[a],mode:'live',date:at.slice(0,10),evidence:[e]},{complete:null,search:null})
-  const before=structuredClone(result.messages)
-  result.engine='llm'
-  result.sections[1].summary='增长 888 万辆'
-  result.headline='营收 1000 亿元'
-  result.watch=['能突破 888 万辆吗？','累计同比下降 1.44% 吗？']
-  verifyFigures(result)
-  assert.equal(result.engine,'mixed')
-  assert.doesNotMatch(result.headline,/1000/)
-  assert.equal(result.sections[1].full,e.text)
-  assert.deepEqual(result.watch,['累计同比下降 1.44% 吗？'])
-  assert.deepEqual(result.messages,before)
+  const result={headline:'营收 1000 亿元',brief:'月销量 500,170 辆',engine:'llm' as const,watch:['能突破 888 万辆吗？','累计同比下降 1.44% 吗？'],
+    sections:[{role:'fundamental' as const,title:'销量',summary:'增长 888 万辆',full:'原文',evidenceIds:[e.id]}],evidence:[e],messages:[],warnings:[]}
+  const original=structuredClone(result)
+  const issues=checkReport(result,at.slice(0,10),[a])
+  assert.match(issues.join(''),/888/)
+  assert.match(issues.join(''),/1000/)
+  assert.doesNotMatch(issues.join(''),/1.44/)
+  assert.deepEqual(result,original)
 })
 
 test('用量按运行隔离，缺少服务商回执时不显示零元',async()=>{

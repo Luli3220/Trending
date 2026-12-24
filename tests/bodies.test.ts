@@ -59,23 +59,25 @@ test('仅本地检索也能找到摘录以外的段落，联网结果按网址�
   assert.deepEqual(a.evidenceIds,[policy.id])
 })
 
-test('正文不整篇发送，模型编号可回查，统一北京时间，冲突日期被校验且原发言不变',async()=>{
-  let received:any
+test('传入已提取正文，冲突日期由原模型退修，编号回查和北京时间保持一致',async()=>{
+  let received:any,repair=0
   const r=await runResearch(input,{complete:async (_sys,body)=>{
     const p=JSON.parse(body)
-    if(p.stage==='editor')return {headline:'细则明年生效',brief:'1月1日才生效',watch:['待核实']}
-    if(p.stage==='independent') received=p
-    return {action:'PASS',title:'补贴细则',summary:'细则尚未生效',full:'当前尚未生效。',evidenceIds:['E1']}
+    if(p.stage==='editor')return {headline:'补贴政策',brief:'已执行',leadEvidenceIds:['E1'],paragraphs:[{text:'补贴条款',evidenceIds:['E1']}],watch:['待核实']}
+    received=p
+    if(p.correction){
+      repair++
+      assert.match(p.correction.feedback,/2026-01-01/)
+      return {title:'补贴细则',summary:'已执行',full:'执行时间已到',evidenceIds:['E1']}
+    }
+    return {title:'补贴细则',summary:'细则尚未生效',full:'当前尚未生效。',evidenceIds:['E1']}
   },search:null})
-  assert.ok(!JSON.stringify(received).includes('需核对平台'))
+  assert.equal(repair,1)
+  assert.ok(received.evidence[0].document.includes('需核对平台'))
   assert.equal(received.evidence[0].publishedAt,'2026-12-23 16:08:00')
   assert.equal(received.effectiveDates[0].status,'已到执行日期')
   assert.deepEqual(r.sections[0].evidenceIds,[policy.id])
-  const future=structuredClone(r)
-  checkReport(future,'2025-12-30',input.holdings)
-  assert.match(future.headline,/明年生效/)
-  checkReport(r,input.date,input.holdings)
-  assert.doesNotMatch(r.headline,/明年/)
-  assert.match(r.brief,/2026-01-01/)
-  assert.equal(r.messages[0].full,'当前尚未生效。')
+  assert.deepEqual(checkReport(r,input.date,input.holdings),[])
+  assert.equal(r.messages[0].full,'执行时间已到')
+  assert.equal(r.headline,'补贴政策')
 })

@@ -6,7 +6,7 @@ export function markdown(r: Report) {
     '# 望潮 · ' + r.date + ' 研究日报', '',
     r.mode === 'demo' ? '> 演示数据，事件与数字均为虚构。' : '> 仅供研究。请核对原始材料和数据时间。',
     '',r.holdings.map(h=>h.name+'（'+h.symbol+'）').join(' · '),'',
-    '## '+plain(r.headline),'',plain(r.brief),'',
+    '## '+plain(r.headline),'',plain(r.brief)+(r.leadEvidenceIds??[]).map(id=>' 〔'+(r.evidence.findIndex(e=>e.id===id)+1)+'〕').join(''),'',
   ]
   for(const p of r.insights??[]){
     const refs=p.evidenceIds.map(id=>r.evidence.findIndex(e=>e.id===id)+1).filter(Boolean)
@@ -31,7 +31,16 @@ export function markdown(r: Report) {
     lines.push('### '+role[s.role]+' · '+plain(s.title),'',plain(text),'')
     if (refs.length) lines.push('参考材料 '+refs.join('、'),'')
   }
-  lines.push('</details>','','## 参考材料','')
+  lines.push('</details>','')
+  if(r.researchLog?.length){
+    lines.push('<details><summary>专家检索记录</summary>','')
+    for(const row of r.researchLog){
+      const refs=row.ids.map(id=>r.evidence.findIndex(e=>e.id===id)+1).filter(Boolean)
+      lines.push('**'+role[row.role]+'**　'+plain(row.purpose),'',plain(row.query||'未发起搜索')+'　'+plain(row.status)+(refs.length?'　参考材料 '+refs.join('、'):''),'')
+    }
+    lines.push('</details>','')
+  }
+  lines.push('## 参考材料','')
   for (const [i,e] of r.evidence.entries()) {
     const title = plain(e.title.replace(/\s+/g,' '))
     const link = e.url && /^https?:\/\//.test(e.url) && !/[<>\s]/.test(e.url) ?
@@ -47,4 +56,11 @@ export function markdown(r: Report) {
       (u.estimate===null?'未能估价。':'按旧版预算单价估算约 ¥'+u.estimate.toFixed(4)+'，以实际账单为准。'),'')
   }
   return lines.join('\n')
+}
+
+// Titles and paragraphs only. Analyst notes and program-generated tables are
+// intentionally available in the cited Markdown export, not in this file.
+export function manuscript(r:Report){
+  if(r.author!=='model')throw Error('该期没有可下载的模型原稿')
+  return [r.headline,r.brief,...(r.insights??[]).map(p=>p.fact)].join('\n\n')+'\n'
 }

@@ -6,9 +6,9 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { AppState, Report, ReportMeta, SourceMode } from '../contracts.ts'
 import { DataService } from '../data/index.ts'
 import { askAnalyst, runResearch } from '../research/index.ts'
-import { checkReport } from '../research/check.ts'
-import { modelEnabled } from './model.ts'
-import { searchEnabled } from './search.ts'
+import { marketContext } from '../data/live.ts'
+import { modelEnabled, ContextLimitError } from './model.ts'
+import { searchEnabled,webSearch } from './search.ts'
 import { planIntervals } from './plan.ts'
 
 export class AppError extends Error {
@@ -48,6 +48,7 @@ export class Workspace {
   private data: DataService
   private desk: SearchDesk
   private busy = false
+  progress = ''
   private clock: () => Date
   private research: typeof runResearch
 
@@ -132,7 +133,7 @@ export class Workspace {
     return {
       searches:this.desk.history(), catalog:this.data.catalog(), holdings:this.data.holdings(this.owner),
       sources:this.data.sources(this.owner), schedule:this.schedule(), busy:this.busy,
-      modelEnabled:modelEnabled(), reports, mode:this.mode,
+      modelEnabled:modelEnabled(),searchEnabled:this.mode==='live'&&searchEnabled(), reports, mode:this.mode,
       latest:reports[0] ? this.report(reports[0].id) : null,
     }
   }
@@ -152,12 +153,13 @@ export class Workspace {
     if(this.busy)throw new AppError(409,'请等待本轮研究结束')
     const {question,index,role}=body
     if(report.createdAt!==body.createdAt)throw new AppError(409,'本期内容已更新，请刷新后重试')
+    if(body.web===true&&!(this.mode==='live'&&searchEnabled()))throw new AppError(409,'未开启联网补查')
     const selected=report.sections.find(s=>s.role===role)
-    if(typeof question!=='string'||!question.trim()||question.length>300||!selected||
+    if(typeof question!=='string'||!question.trim()||!selected||
        typeof index!=='number'||!Number.isInteger(index)||!report.insights?.[index])
       throw new AppError(400,'请确认分析师、问题与引用的段落')
     try{
-      return await measure(async usage=>({answer:await askAnalyst(report,index,selected.role,question.trim()),usage}))
+      return await measure(async usage=>({answer:await askAnalyst(report,index,selected.role,question.trim(),undefined,body.web===true?webSearch:undefined),usage}))
     }catch{
       throw new AppError(502,'模型未返回可核对的答案，请检查原文或缩小问题范围。')
     }
@@ -165,13 +167,20 @@ export class Workspace {
 
   async generate() {
     if (this.busy) throw new AppError(409,'这期日报还在生成，请稍后查看')
+    if(this.mode==='live'&&!modelEnabled()&&this.research===runResearch)throw new AppError(409,'真实日报需要启用模型，现有报告与资料已保留。')
     const holdings = this.data.holdings(this.owner)
     if (!holdings.length) throw new AppError(400,'请先添加一只持仓')
     this.busy = true
     const { date } = cnTime(this.clock())
+    this.progress='正在获取持仓对应的公告、政策和市场资料'
     try {
       const {runs,evidence}=await this.desk.run('生成日报')
-      if(this.mode==='live')await addComparisons(evidence)
+      if(this.mode==='live'){
+        this.progress='正在回查历史公告和同日行情'
+        await addComparisons(evidence)
+        const comparisons=await marketContext(holdings,this.clock().getTime()).catch(()=>[])
+        evidence.push(...comparisons)
+      }
       const sources = this.data.sources(this.owner)
       if (!evidence.length) throw new AppError(503,'当前没有可用材料，请查看数据源状态后重试')
       const {result,usage}=await measure(async usage=>{
@@ -179,13 +188,16 @@ export class Workspace {
         const prev=this.db.prepare('SELECT id FROM app_reports WHERE owner=? AND mode=? AND date<? ORDER BY date DESC LIMIT 1')
           .get(this.owner,this.mode,date)
         const last=prev?this.report(String(prev.id)):null
+        const snapshots=runs.map(r=>this.searchRun(r.id))
         const previous=last && last.holdings.length===holdings.length &&
           holdings.every(h=>last.holdings.some(other=>other.symbol===h.symbol)) ?
-          {date:last.date, headline:last.headline, watch:last.watch}:undefined
-        const result=await this.research({date,holdings,evidence,mode:this.mode,previous})
+          {date:last.date, headline:last.headline, brief:last.brief,watch:last.watch}:undefined
+        const dossiers=snapshots.map(s=>s.dossier)
+        const changes=snapshots.map(s=>({issuer:s.name,count:s.count,freshTitles:s.audit.events.filter(e=>e.fresh).map(e=>e.lead.title)}))
+        const result=await this.research({date,holdings,evidence,mode:this.mode,previous,dossiers,changes},{progress:message=>{this.progress=message}})
         return {result,usage}
       })
-      if (this.mode==='live') checkReport(result,date,holdings)
+
       const indexes = evidence.filter(e=>e.mode==='live' && !e.body && ['filing','policy'].includes(e.kind))
       if (indexes.length) result.warnings.push(indexes.length+' 份公告或政策未取得可用正文，只保留索引和原文链接。')
       const posts = evidence.filter(e=>e.body?.kind==='post')
@@ -205,7 +217,13 @@ export class Workspace {
           id=excluded.id, createdAt=excluded.createdAt, headline=excluded.headline, body=excluded.body`)
         .run(id,this.owner,this.mode,date,report.createdAt,report.headline,JSON.stringify(report))
       return report
+    } catch(error) {
+      if(error instanceof ContextLimitError)throw new AppError(422,error.message+'，本期未覆盖旧日报。')
+      if(error instanceof Error && /^(主编未返回通过核验的结果|所有专家均未通过复核|没有可供核验的材料)/.test(error.message))
+        throw new AppError(502,error.message+'。旧日报已保留。')
+      throw error
     } finally {
+      this.progress=''
       this.busy = false
     }
   }

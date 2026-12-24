@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { extname, resolve, sep } from 'node:path'
-import { markdown } from './export.ts'
+import { markdown,manuscript } from './export.ts'
 import { AppError, type Workspace } from './service.ts'
 
 type DevServer = (req: IncomingMessage,res: ServerResponse,next: () => void) => void
@@ -15,7 +15,7 @@ async function body(req: IncomingMessage): Promise<Record<string,unknown>> {
   req.setEncoding('utf8')
   for await (const part of req) {
     raw += part
-    if (raw.length > 8192) throw new AppError(413,'请求过长')
+    if (raw.length > 4*1024*1024) throw new AppError(413,'请求过长')
   }
   if (!raw) return {}
   if (req.headers['content-type']?.split(';')[0] !== 'application/json') throw new AppError(415,'需要 JSON 请求')
@@ -44,6 +44,7 @@ export function handler(ws: Workspace, staticRoot: string, dev?: DevServer) {
       if (path.startsWith('/api/')) {
         if (req.headers.origin && req.headers.origin !== 'http://'+host) throw new AppError(403,'不允许跨站访问')
         if (req.headers['sec-fetch-site'] === 'cross-site') throw new AppError(403,'不允许跨站访问')
+        if (path === '/api/progress' && method==='GET') return send(200,{message:ws.progress})
         if (path === '/api/state' && method === 'GET') return send(200,ws.state())
         if (path === '/api/search' && method === 'POST') {
           const input=await body(req)
@@ -53,10 +54,16 @@ export function handler(ws: Workspace, staticRoot: string, dev?: DevServer) {
         if (runMatch && method==='GET') return send(200,ws.searchRun(runMatch[1]))
         const question=/^\/api\/reports\/([\da-f-]+)\/ask$/.exec(path)
         if(question && method==='POST')return send(200,await ws.ask(question[1],await body(req)))
-        const reportMatch = /^\/api\/reports\/([\da-f-]+)(\/export)?$/.exec(path)
+        const reportMatch = /^\/api\/reports\/([\da-f-]+)(\/export|\/original)?$/.exec(path)
         if (reportMatch && method === 'GET') {
           const r = ws.report(reportMatch[1])
           if (!reportMatch[2]) return send(200,r)
+          if(reportMatch[2]==='/original'){
+            if(r.author!=='model')throw new AppError(404,'该期没有模型原稿')
+            res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store',
+              'Content-Disposition':'attachment; filename="wangchao-original-'+r.date+'.txt"'})
+            return res.end(manuscript(r))
+          }
           res.writeHead(200, {
             'Content-Type':'text/markdown; charset=utf-8', 'Cache-Control':'no-store',
             'Content-Disposition': 'attachment; filename="wangchao-'+r.date+'.md"',

@@ -25,7 +25,7 @@ test('切换模型后不继承离线定时，显式生成能走完整 JSON 协�
     const prompt = JSON.parse(JSON.parse(String(init.body)).messages[1].content)
     const answer = Array.isArray(prompt)
       ? { items: prompt.map(i => ({index:i.index, minutes:300, reason:'样例源'})) }
-      : prompt.stage === 'editor' ? {headline:'测试日报', brief:'交叉核对完成。', watch:['跟踪新披露']}
+      : prompt.stage === 'editor' ? {headline:'测试日报', brief:'交叉核对完成。',leadEvidenceIds:['E1'],paragraphs:[{text:'测试段落',evidenceIds:['E1']}], watch:['跟踪新披露']}
       : {title:'检查材料', action:'PASS', summary:'已检查。', full:'样例完整发言。', evidenceIds:[prompt.evidence[0].id]}
     return Response.json({choices:[{message:{content:JSON.stringify(answer)}}]})
   })

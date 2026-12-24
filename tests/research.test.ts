@@ -40,33 +40,10 @@ test('规则模式完成四份独立研究并交叉讨论，补查与修订可�
   }
 })
 
-test('实时规则分开标明旧公告与当日报价日期，跨市场行情保留完整涨跌幅', async () => {
-  const input = sample()
-  input.mode = 'live'
-  input.holdings.push({symbol:'02015.HK', name:'港股样本', issuerId:'TEST'})
-  const filing: Evidence = {
-    ...record('filing', '测试企业披露《投资者关系活动记录表》。仅获取公告索引，具体金额与条款需核对附件。'),
-    title:'投资者关系活动记录表', symbols:['002594.SZ'], publishedAt:'2026-12-21T16:00:00Z', mode:'live',
-  }
-  input.evidence = [
-    filing,
-    { ...record('quote','测试企业（002594.SZ）快照为 74.95 元，较前收盘变动 0.39%。'),
-      title:'测试企业 · +0.39%', symbols:['002594.SZ'], mode:'live' },
-    { ...record('quote','港股样本（02015.HK）快照为 48.28 港元，较前收盘变动 -1.26%。','hk'),
-      title:'港股样本 · -1.26%', symbols:['02015.HK'], mode:'live' },
-    { ...record('news','车企全国降价传言待核实。'), mode:'live' },
-  ]
-  const report = await runResearch(input, {complete:null, search:null})
-  assert.match(report.headline,/12月23日.*测试企业.*行情/)
-  assert.match(report.brief,/2026-12-22，测试企业披露/)
-  assert.match(report.brief,/\+0\.39%.*-1\.26%/)
-  assert.doesNotMatch(report.brief + report.sections.map(s => s.summary).join(''), /…|今日披露/)
-  assert.match(report.sections[3]!.summary, /仅媒体/)
-
-  input.evidence = [filing, { ...record('community','测试企业在该市场人气榜排序为第 5 位。排名仅反映关注度。'), mode:'live' }]
-  const old = await runResearch(input, {complete:null, search:null})
-  assert.match(old.headline, /12月22日.*测试企业.*投资者关系/)
-  assert.match(old.sections[3]!.summary, /仅反映关注度，无法判断观点方向/)
+test('真实研究缺少模型时不自动转成演示稿',async()=>{
+  const input=sample()
+  input.mode='live'
+  await assert.rejects(runResearch(input,{complete:null,search:null}),/启用模型/)
 })
 
 test('过滤未来、异源模式与非持仓材料，缺口不能被解释成负面信号', async () => {
@@ -77,16 +54,12 @@ test('过滤未来、异源模式与非持仓材料，缺口不能被解释成�
     { ...input.evidence[2]!, symbols:['OTHER'] },
   ]
   let requests = 0
-  const result = await runResearch(input, { complete:async () => { requests++; return {} }, search:null })
-  assert.equal(requests, 0, '缺少全部证据时不发起模型请求')
-  assert.equal(result.evidence.length, 0)
-  assert.equal(result.sections.length, 4)
-  assert.equal(result.warnings.length, 4)
-  assert.ok(result.messages.slice(4).every(m => m.action === 'PASS'))
+  await assert.rejects(runResearch(input,{complete:async()=>{requests++;return {}},search:null}),/没有可供核验/)
+  assert.equal(requests,0)
 })
 
 interface Prompt {
-  stage: 'independent'|'discussion'|'editor'
+  stage: 'discovery'|'independent'|'discussion'|'editor'
   role: Role
   messages: Message[]
   evidence: Evidence[]
@@ -95,7 +68,7 @@ interface Prompt {
 const intro = (p: Prompt) => ({
   title:'独立观察', summary: '待复核', full:'独立研究的完整部分 ' + p.role, evidenceIds:[p.evidence[0]!.id],
 })
-const editor = { headline:'今日观察', brief:'仅有样本信息', watch:['等待披露'] }
+const editor = { headline:'今日观察', brief:'仅有样本信息',leadEvidenceIds:['E1'],paragraphs:[{text:'实际模型撰写的自然段',evidenceIds:['E1']}], watch:['等待披露'] }
 
 test('四名专家并行独立取证，串行收到他人全文，邀请和提问进入队列', async () => {
   const waiting: (()=>void)[] = []
@@ -135,7 +108,7 @@ test('四名专家并行独立取证，串行收到他人全文，邀请和提�
   assert.deepEqual(replies,['fundamental','market'])
 })
 
-test('共享 Search 复用相同委托，每份日报的联网补查最多两次', async () => {
+test('每位专家都能主动检索，重复委托复用结果', async () => {
   const input = sample()
   input.mode = 'live'
   input.evidence.forEach(e => { e.mode = 'live' })
@@ -145,6 +118,7 @@ test('共享 Search 复用相同委托，每份日报的联网补查最多两次
       const p = JSON.parse(raw) as Prompt
       if (p.stage === 'editor') return editor
       if (p.stage === 'independent') return intro(p)
+      if(p.stage==='discovery')return {query:p.role==='macro'||p.role==='fundamental'?'补贴细则':p.role+' 查询',purpose:'复核'}
       if (p.triggerId) return { ...intro(p), action:'PASS' }
       const q = p.role === 'macro' || p.role === 'fundamental' ? '补贴细则' : p.role + ' 查询'
       return { ...intro(p), action:'SEARCH', summary:q }
@@ -154,20 +128,24 @@ test('共享 Search 复用相同委托，每份日报的联网补查最多两次
       return [{ ...record('news',q + ' 补查材料','external-' + calls.length), mode:'live' }]
     },
   })
-  assert.deepEqual(calls,['补贴细则','market 查询'])
-  assert.equal(result.evidence.filter(e=>e.id.startsWith('external')).length, 2)
+  assert.deepEqual(calls,['补贴细则','market 查询','sentiment 查询'])
+  assert.equal(new Set(result.researchLog?.map(x=>x.role)).size,4)
+  assert.equal(result.evidence.filter(e=>e.id.startsWith('external')).length, 3)
   assert.equal(result.messages.filter(m=>m.role==='search').length, 4)
   assert.equal(result.messages.filter(m=>m.role==='search' && m.evidenceIds.includes('external-1')).length, 2)
 })
 
-test('错误引用或模型失败时回退，不泄露错误文本且不污染证据', async () => {
+test('错误引用和失败只影响当前专家，不停掉其他角色，不生成规则替代稿', async () => {
   const result = await runResearch(sample(), {search:null, complete:async (_system,raw) => {
     const p = JSON.parse(raw) as Prompt
+    if(p.stage==='editor')return editor
     if (p.role === 'macro') return intro(p)
     if (p.role === 'market') throw Error('sensitive-internal-value')
     return { ...intro(p), evidenceIds:['bogus-id'] }
   }})
-  assert.equal(result.engine, 'mixed')
+  assert.equal(result.engine, 'llm')
+  assert.deepEqual(result.sections.map(s=>s.role),['macro'])
+  assert.equal(result.headline,editor.headline)
   assert.ok(result.warnings.length)
   assert.doesNotMatch(JSON.stringify(result), /bogus-id|sensitive-internal-value/)
 })
