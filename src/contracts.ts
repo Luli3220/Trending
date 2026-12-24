@@ -60,13 +60,33 @@ export interface ReportSection {
   full: string
   evidenceIds: string[]
 }
+export interface SalesBridge {
+  id:string
+  period:string
+  rows:{label:string;current:number;prior:number;delta:number}[]
+  yoy:number
+  cumulative:number
+  cumulativeUnits:number
+  priorCumulativeUnits:number
+}
+export interface Insight {
+  title:string
+  fact:string
+  reading:string
+  caveat:string
+  evidenceIds:string[]
+}
 export interface ResearchInput {
+  previous?: Pick<Report, 'date'|'headline'|'watch'>
   date: string
   holdings: Security[]
   evidence: Evidence[]
   mode: SourceMode
 }
 export interface ResearchResult {
+  insights?: Insight[]
+  bridges?: SalesBridge[]
+  previousDate?:string
   headline: string
   brief: string
   sections: ReportSection[] // 四视角

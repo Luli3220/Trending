@@ -8,13 +8,26 @@ export function markdown(r: Report) {
     '',r.holdings.map(h=>h.name+'（'+h.symbol+'）').join(' · '),'',
     '## '+plain(r.headline),'',plain(r.brief),'',
   ]
+  if(r.insights?.length)lines.push('## 本期解读','')
+  for(const p of r.insights??[]){
+    const refs=p.evidenceIds.map(id=>r.evidence.findIndex(e=>e.id===id)+1).filter(Boolean)
+    lines.push('### '+plain(p.title),'',plain(p.fact),'',plain(p.reading),'','**判断边界**　'+plain(p.caveat),'','参考材料 '+refs.join('、'),'')
+  }
+  for(const b of r.bridges??[]){
+    const i=r.evidence.findIndex(e=>e.id===b.id)
+    lines.push('### '+plain(r.evidence[i].title)+' · 销量拆解','',
+      '| 销量（辆） | 上年同月 | 本月 | 同比增减 |','| --- | ---: | ---: | ---: |',
+      ...b.rows.map(x=>'| '+x.label+' | '+x.prior+' | '+x.current+' | '+(x.delta>0?'+':'')+x.delta+' |'),'',
+      '单月同比 '+b.yoy+'%　年内累计同比 '+b.cumulative+'%　按销量列复算，参考材料 '+(i+1),'')
+  }
+  if (r.watch.length) lines.push('## 下一步验证','',...r.watch.map(item=>'- '+plain(item)),'')
+  lines.push('## 分析师附注','')
   for (const s of r.sections) {
     const refs = s.evidenceIds.map(id=>r.evidence.findIndex(e=>e.id===id)+1).filter(Boolean)
     const text = s.full.startsWith(s.summary) ? s.full : s.summary+'\n\n'+s.full
     lines.push('### '+role[s.role]+' · '+plain(s.title),'',plain(text),'')
     if (refs.length) lines.push('参考材料 '+refs.join('、'),'')
   }
-  if (r.watch.length) lines.push('## 后续关注','',...r.watch.map(item=>'- '+plain(item)),'')
   lines.push('## 参考材料','')
   for (const [i,e] of r.evidence.entries()) {
     const title = plain(e.title.replace(/\s+/g,' '))
@@ -26,6 +39,7 @@ export function markdown(r: Report) {
     '生成方式 · '+({rules:'本地规则',llm:'模型研究',mixed:'模型与规则结合'}[r.engine]),'')
   if(r.usage) {
     const u=r.usage
+    if(u.thinkingCalls)lines.push('高强度思考请求 '+u.thinkingCalls+' 次，确认返回推理 '+(u.thinkingConfirmed??0)+' 次。'+(u.reasoningTokens==null?'':'推理 '+u.reasoningTokens+' tokens，计入输出。'),'')
     lines.push('模型 '+u.modelCalls+' 次，联网补查 '+u.searchCalls+' 次。输入 '+u.input+'，输出 '+u.output+' tokens。'+
       (u.estimate===null?'未能估价。':'按旧版预算单价估算约 ¥'+u.estimate.toFixed(4)+'，以实际账单为准。'),'')
   }

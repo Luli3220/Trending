@@ -7,6 +7,8 @@
     "node": ">=24"
   },
   "scripts": {
+    "demo": "node src/server/demo.ts",
+    "live": "node --env-file-if-exists=.env src/server/live.ts",
     "start": "node --env-file-if-exists=.env src/server/main.ts",
     "dev": "node --env-file-if-exists=.env src/server/main.ts --dev",
     "check": "tsc --noEmit",

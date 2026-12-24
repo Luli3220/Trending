@@ -51,6 +51,8 @@ export function handler(ws: Workspace, staticRoot: string, dev?: DevServer) {
         }
         const runMatch=/^\/api\/runs\/([\da-f-]+)$/.exec(path)
         if (runMatch && method==='GET') return send(200,ws.searchRun(runMatch[1]))
+        const question=/^\/api\/reports\/([\da-f-]+)\/ask$/.exec(path)
+        if(question && method==='POST')return send(200,await ws.ask(question[1],await body(req)))
         const reportMatch = /^\/api\/reports\/([\da-f-]+)(\/export)?$/.exec(path)
         if (reportMatch && method === 'GET') {
           const r = ws.report(reportMatch[1])

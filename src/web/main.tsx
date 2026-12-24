@@ -1,16 +1,18 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowRight, CalendarClock, Check, CircleHelp, LoaderCircle, NotebookText, RotateCw, X } from 'lucide-react'
+import { ArrowRight, Newspaper, FileSearch, History, Settings2, CalendarClock, Check, CircleHelp, LoaderCircle, NotebookText, RotateCw, X } from 'lucide-react'
 import type { AppState, Report, Security } from '../contracts.ts'
 import { Brand } from './Illustration.tsx'
 import { ArchivePage, Manage } from './Manage.tsx'
 import { Daily } from './Daily.tsx'
 import { Modal } from './Shared.tsx'
 import './style.css'
+import './edition.css'
 
 import { SearchPage } from './Search.tsx'
 
-const pages = { daily: '研究日报', search: '检索工作台', archive: '历史日报', manage: '持仓与数据源' }
+const pages = { daily: '持仓日报', search: '企业检索', archive: '历史日报', manage: '持仓与定时' }
+const navIcons = { daily: Newspaper, search: FileSearch, archive: History, manage: Settings2 }
 type Page = keyof typeof pages
 const route = () => location.hash.slice(1) || 'daily'
 const change = (page: string) => { location.hash = page }
@@ -132,7 +134,7 @@ function App() {
   const generate = () => void mutate('reports','POST',{},'日报已生成')
   const generationButton = <button className="primary generate" onClick={generate} disabled={disabled || !app.holdings.length}
       title={!app.holdings.length ? '请先添加持仓' : '按当前持仓生成，更新今日的日报'}>
-      {generating ? <LoaderCircle className="spin" size={15}/> : <RotateCw size={15}/>}{generating ? '生成中' : '生成日报'}
+      {generating ? <LoaderCircle className="spin" size={15}/> : <RotateCw size={15}/>}{generating ? '生成中' : report && !changed && report.date === new Date(Date.now()+28800000).toISOString().slice(0,10) ? '更新今日日报' : '生成日报'}
     </button>
 
   return <>
@@ -140,26 +142,26 @@ function App() {
       <div className="page topbar-inner">
         <a href="#daily" className="brand-link" aria-label="望潮首页"><Brand/></a>
         <nav aria-label="主导航">
-          {(Object.keys(pages) as Page[]).map(p => <a key={p} href={'#'+p} aria-current={p === page ? 'page' : undefined}>{pages[p]}</a>)}
+          {(Object.keys(pages) as Page[]).map(p => <a key={p} href={'#'+p} aria-current={p === page ? 'page' : undefined}>{React.createElement(navIcons[p],{size:16})}{pages[p]}</a>)}
         </nav>
         <div className="top-tools">
-          <button className={'mode '+app.mode} onClick={() => setInfo(true)}><span/>{app.mode === 'demo' ? '演示模式' : '在线采集'} <CircleHelp size={13}/></button>
+          <button className={'mode '+app.mode} onClick={() => setInfo(true)}><span/>{app.mode === 'demo' ? '演示模式' : app.modelEnabled?'在线研究':'公开资料'} <CircleHelp size={13}/></button>
           {generationButton}
         </div>
       </div>
     </header>
     {error && <div role="alert" className="error-bar">{error}<button className="icon-btn" aria-label="关闭错误提示" onClick={()=>setError('')}><X size={16}/></button></div>}
     <main className="page content">
-      {generating && <div className="notice" role="status"><LoaderCircle className="spin" size={17}/>正在核对资料、汇总专家观点，完成后将更新今天的日报。</div>}
+      {generating && <div className="notice" role="status"><LoaderCircle className="spin" size={17}/>正在检索持仓并撰写日报。{app.modelEnabled?'模型研究可能需要几分钟。':''}生成结束前可继续阅读上一版。</div>}
       {changed && page === 'daily' && !generating && <div className="notice">
         <span>持仓已变更。正在展示的日报保留了生成时的持仓。</span>
         {app.holdings.length > 0 ? <button className="link" disabled={disabled} onClick={generate}>按新持仓生成<ArrowRight size={15}/></button>
           : <button className="link" onClick={manage}>添加持仓<ArrowRight size={15}/></button>}
       </div>}
       {page === 'daily' ? report ?
-        <Daily key={report.createdAt} report={report} manage={manage} backToToday={latest}/> :
+        <Daily key={report.createdAt} report={report} manage={manage} backToToday={latest} schedule={app.schedule} canAsk={app.modelEnabled}/> :
         <div className="empty sheet"><NotebookText size={36}/><h2>{app.holdings.length ? '准备第一期日报' : '添加第一只持仓'}</h2>
-          <p>选择希望跟踪的公司，阅读宏观政策、企业基本面、盘面和舆情四个视角的研究。</p>
+          <p>先添加持仓，再生成日报。望潮会查公告、政策和市场讨论，说明哪些变化影响你的持仓。</p>
           {app.holdings.length ? generationButton : <button className="primary" onClick={manage}>管理持仓 <ArrowRight size={15}/></button>}
         </div>
         : page === 'search' ? <SearchPage app={app} id={hash.slice(7)} request={request} refresh={refresh}/>

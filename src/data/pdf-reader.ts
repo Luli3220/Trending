@@ -22,7 +22,8 @@ function layout(items: Span[]) {
 
 async function read(bytes: Uint8Array) {
   const task = getDocument({
-    data:bytes, cMapUrl:fileURLToPath(import.meta.resolve('pdfjs-dist/cmaps/')),
+    // PDF.js checks the final '/' even when loading CMaps from a Windows path.
+    data:bytes, cMapUrl:fileURLToPath(import.meta.resolve('pdfjs-dist/cmaps/')).replaceAll('\\','/'),
     cMapPacked:true, disableFontFace:true, useSystemFonts:false, verbosity:0,
     enableXfa:false, disableAutoFetch:true, stopAtErrors:true,
   })

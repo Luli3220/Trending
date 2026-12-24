@@ -110,7 +110,7 @@ export function SearchPage({app,id,request,refresh}:{app:AppState;id:string;
     finally {setPending('')}
   }
   return <div className="workbench">
-    <div className="desk-head"><div><h1>检索工作台</h1><p>按公司回看档案、来源和筛选依据。独立检索不会改写日报。</p></div>
+    <div className="desk-head"><div><h1>企业检索</h1><p>选择持仓，查企业档案、原始公告和消息筛选过程。重新检索不会改写日报。</p></div>
       <div className="button-row">
         <button className="secondary" disabled={!holding||!!pending||app.busy} onClick={()=>void search(true)}><RotateCw size={15}/>更新档案并检索</button>
         <button className="primary" disabled={!holding||!!pending||app.busy} onClick={()=>void search(false)}><Search size={15}/>重新检索</button>

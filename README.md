@@ -1,6 +1,6 @@
 # 望潮 · 持仓研究日报
 
-一份适合收盘后阅读的个人日报。先看导读、四位专家的结论和待核实事项。对某个判断有疑问时，再点引用编号或打开讨论回放。系统只负责整理材料和辅助研究，不执行交易。
+每天一份持仓报告。先读导读、本期解读和下一步验证，再按需要查看原件、分析师附注与讨论回放。持仓与定时页面可设定北京时间，例如 08:00。系统只负责整理材料和辅助研究，不执行交易。
 
 ## 运行望潮
 
@@ -21,6 +21,15 @@ npm start
 1. 打开「查看讨论回放」中的「交叉讨论」。观察舆情专家如何委托调查，再根据门店样本修订判断。点击气泡看完整发言，点击编号看材料。
 2. 在「持仓与数据源」添加上汽集团。采集任务从 12 项增加到 15 项，政策、行业和快讯仍各采集一次。展开任务行可看间隔依据、执行时间和错误。
 3. 返回首页，选择「按新持仓生成」。新报告成功保存后才替换当天报告。移除持仓不修改已归档的快照。可从「历史日报」打开某一天并导出 Markdown。
+
+## 深度研究与演示
+
+- `npm start` 使用本机 .env 配置。新环境未配置时以演示模式启动。Windows 和 macOS 启动脚本也读取 .env。
+- `npm run demo` 强制进入本地规则演示，使用 8078 和 private/briefs.sqlite。
+- `npm run live` 使用本机 DEEPSEEK_API_KEY 启动独立的真实研究实例，使用 8079 和 private/edition.sqlite。首次需添加持仓。启用官方模型的高强度思考与联网补查，不自动打开新的付费定时任务。与同配置的 npm start 二选一。
+- 一次「更新今日日报」替换同一天的旧报告。启用模型后，点击解读旁的「追问分析师」可向一位分析师单次提问。问题、段落主题及本期相关摘录会发送给模型，引用与数字校验失败时不展示答案。追问不会改写原报告、主动联网或发起多人会话。普通阅读、打开引用和回放都不触发模型。
+- 生成日报时，若上一个报告日的持仓完全相同，会把上期标题和待核实问题作为线索提交给模型。公司产销表只有当销售列、单位、同期及累计分项能勾稽时才生成拆解。累计缺口是同口径条件下的算术情景，不是业绩预测。型号、统计期不匹配或同批出现更正稿时不自动使用原稿拆解。程序检查数值与部分指标混用，不能保证模型的语义推断正确。
+- 投研方法借鉴 [Thesis Tracker](https://github.com/anthropics/financial-services/blob/main/plugins/vertical-plugins/equity-research/skills/thesis-tracker/SKILL.md)、[Earnings Analysis](https://github.com/anthropics/financial-services/blob/main/plugins/vertical-plugins/equity-research/skills/earnings-analysis/SKILL.md) 与 [Morning Note](https://github.com/anthropics/financial-services/blob/main/plugins/vertical-plugins/equity-research/skills/morning-note/SKILL.md)。角色研究方法与日报编排规则位于 src/research/evidence.ts 和 src/research/briefing.ts，无外部 Skill 运行时依赖。
 
 ## 检索工作台
 
@@ -66,9 +75,10 @@ npm start
 | --- | --- |
 | `WC_LLM=1` 和 `DEEPSEEK_API_KEY` | 为四位专家和导读启用模型。默认模型名为 `deepseek-flash`，可用 `WC_LLM_MODEL` 调整 |
 | `WC_LLM_URL`、`WC_LLM_KEY`、`WC_LLM_MODEL` | 切换到兼容服务。填写完整的 Chat Completions 地址、该服务自己的密钥与模型名，同时打开 `WC_LLM`。仅允许 HTTPS 或本机 HTTP |
+| `WC_THINKING=1` | 官方 DeepSeek 接口默认开启 high 思考强度，设为 0 可关闭。高强度模式预留 12,288 个输出 tokens，单次超时 120 秒。只记录请求次数、返回确认与用量，不保存或展示推理原文。推理用量已计入输出。兼容接口不强制设置此参数。 |
 | `WC_SEARCH=1` | 在真实模式下为调查委托开启 DeepSeek 搜索，需要 `DEEPSEEK_API_KEY`。独立于模型开关，每期最多两次联网补查 |
 | `WC_CADENCE_AI=1` | 模型启用时，首次生成涉及新采集任务的日报会按来源分组评估间隔。可设为 0 关闭 |
-| `WC_DB`、`PORT` | 自定义数据库路径、端口，默认为 `private/briefs.sqlite` 和 `8078` |
+| `WC_DB`、`PORT` | 自定义数据库路径、端口，npm start 未配置时默认为 `private/briefs.sqlite` 和 `8078` |
 
 开启外部模型后，持仓代码、研究材料与公开发言会随请求发往所选模型服务。网络补查会发送检索问题。每期研究最多 11 次模型请求，频率评估最多另加 1 次。模型错误或引用无效时回退到规则，并显示提示。请仅在本机 `.env` 里填写新密钥，勿分享该文件和 `private/`。
 

@@ -1,9 +1,9 @@
 import React, { useState } from 'react'
 import {
   ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, ChevronDown, Clock3, Download, FileText,
-  Layers3, MessageCircleMore, NotebookPen, TriangleAlert,
+  CalendarClock, Settings2, FileSearch, Layers3, MessageCircleMore, NotebookPen, TriangleAlert,
 } from 'lucide-react'
-import type { Message, Report } from '../contracts.ts'
+import type { Message, Report, ReportSection } from '../contracts.ts'
 import { Coast } from './Illustration.tsx'
 import { actionNames, kindNames, Modal, RoleIcon, roles, when } from './Shared.tsx'
 
@@ -157,7 +157,88 @@ function Perspectives({report, openSource}: References) {
   </section>
 }
 
-export function Daily({ report, manage, goBack, backToToday }: {
+function Question({report,index,openSource,close}:References&{index:number;close:()=>void}){
+  const point=report.insights![index]
+  const [role,setRole]=useState(/政策|补贴/.test(point.title)?'macro':/股价|行情/.test(point.title)?'market':'fundamental')
+  const [question,setQuestion]=useState('这个判断最容易被误读的地方是什么？什么新数据会改变它？')
+  const [answer,setAnswer]=useState<ReportSection>()
+  const [tokens,setTokens]=useState(0)
+  const [busy,setBusy]=useState(false)
+  const [error,setError]=useState('')
+  return <Modal title="追问本期分析师" close={close} drawer>
+    <p className="question-topic">{point.title}</p>
+    <form className="question" onSubmit={async event=>{
+      event.preventDefault()
+      if(busy)return
+      setBusy(true);setError('');setAnswer(undefined)
+      try{
+        const response=await fetch('/api/reports/'+report.id+'/ask',{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({index,role,question,createdAt:report.createdAt})})
+        const data=await response.json()
+        if(!response.ok)throw Error(data.error)
+        setAnswer(data.answer);setTokens(data.usage.input+data.usage.output)
+      }catch(e){setError((e as Error).message)}finally{setBusy(false)}
+    }}>
+      <div className="question-roles">{report.sections.map(s=><button className="secondary" key={s.role} disabled={busy} aria-pressed={s.role===role}
+        type="button" onClick={()=>{setRole(s.role);setAnswer(undefined)}}>{roles[s.role].label}</button>)}</div>
+      <label>想让分析师核对什么？<textarea rows={4} value={question} disabled={busy} maxLength={300} onChange={e=>{setQuestion(e.target.value);setAnswer(undefined)}}/></label>
+      <small>仅参考本期材料。每次提交向已配置的模型发送问题与相关摘录，可能产生费用。单次回答不改写日报。</small>
+      <button className="primary" disabled={busy||!question.trim()}>{busy?'正在核对…':'提交追问'}<ArrowRight size={15}/></button>
+    </form>
+    {error&&<p role="alert">{error}</p>}
+    {answer&&<article className="question-result"><h3>{answer.summary}</h3><p>{additionalText(answer)}</p>
+      <div className="section-tools"><Citations report={report} openSource={openSource} ids={answer.evidenceIds}/><small>{tokens} tokens</small></div></article>}
+  </Modal>
+}
+
+function ResearchStory({report,openSource,canAsk}:References&{canAsk?:boolean}){
+  const [asking,setAsking]=useState<number|null>(null)
+  const points=report.insights??[]
+  const bridges=report.bridges??[]
+  if(!points.length&&!bridges.length)return null
+  const chart=(b:typeof bridges[number])=>{
+    const max=Math.max(1,...b.rows.map(x=>Math.abs(x.delta)))
+    const company=report.holdings.find(h=>report.evidence.find(e=>e.id===b.id)?.symbols.includes(h.symbol))
+    return <div className="bridge" key={b.id}>
+      <div className="section-head"><h3>{company?.name} · {b.period}销量拆解</h3>
+        <Citations ids={[b.id]} report={report} openSource={openSource}/></div>
+      <div className="metric-line">
+        <span>单月同比 <b>{b.yoy>0?'+':''}{b.yoy}%</b></span>
+        <span>年内累计同比 <b>{b.cumulative>0?'+':''}{b.cumulative}%</b></span>
+        <small>单位 · 辆</small>
+      </div>
+      <table><thead><tr><th>车型</th><th>上年同月</th><th>本月</th><th>同比增减</th><th aria-label="同比增减图"/></tr></thead>
+        <tbody>{b.rows.map(x=><tr key={x.label}>
+          <td>{x.label}</td><td>{x.prior.toLocaleString('zh-CN')}</td><td>{x.current.toLocaleString('zh-CN')}</td>
+          <td className={x.delta<0?'negative':'positive'}>{x.delta>0?'+':''}{x.delta.toLocaleString('zh-CN')}</td>
+          <td><div className="change-track"><i style={{width:Math.abs(x.delta)*50/max+'%', [x.delta<0?'right':'left']:'50%'}} className={x.delta<0?'loss':''}/></div></td>
+        </tr>)}</tbody>
+      </table>
+      <small>按产销快报的销量列复算。同比增减为本月减去上年同月，数据以最终披露为准。</small>
+    </div>
+  }
+  return <section className="sheet storybook">
+    <div className="section-head"><h2><BookOpen size={19}/>本期解读</h2>
+      <small>{report.previousDate?'参考上期 '+report.previousDate:'按本期材料分析'}</small>
+    </div>
+    {points.map((p,i)=><article key={i} className="chapter">
+      <div className="chapter-head"><span>0{i+1}</span><h3>{p.title}</h3>
+        {canAsk&&<button className="link" onClick={()=>setAsking(i)}><MessageCircleMore size={15}/>追问分析师</button>}
+      </div>
+      <p>{p.fact}</p>
+      {bridges.filter(b=>points.findIndex(x=>x.evidenceIds.includes(b.id))===i).map(chart)}
+      <p>{p.reading}</p>
+      <div className="boundary"><strong>判断边界</strong><p>{p.caveat}</p></div>
+      <Citations ids={p.evidenceIds} report={report} openSource={openSource}/>
+    </article>)}
+    {asking!==null&&<Question report={report} openSource={openSource} index={asking} close={()=>setAsking(null)}/>}
+    {bridges.filter(b=>!points.some(x=>x.evidenceIds.includes(b.id))).map(chart)}
+  </section>
+}
+
+export function Daily({ report, manage, goBack, backToToday, schedule, canAsk }: {
+  canAsk?:boolean
+  schedule?:{enabled:boolean;time:string}
   report: Report
   manage: () => void
   goBack?: () => void
@@ -173,33 +254,56 @@ export function Daily({ report, manage, goBack, backToToday }: {
     <article className="report-hero">
       <Coast/>
       <div className="hero-copy">
-        <div className="edition"><span>持仓日报</span><span>{when(report.date, 'calendar')}</span></div>
+        <div className="edition"><span>{when(report.createdAt,"time")<"10:00"?"持仓早报":"持仓日报"}</span><span>{when(report.date, 'calendar')}</span></div>
         <h1>{report.headline}</h1>
         <p>{report.brief}</p>
         <div className="hero-bottom">
           <span><Clock3 size={14}/>{when(report.createdAt, 'time')} 生成</span>
-          <span>{engine}</span>
+          <span>{report.holdings.length} 只持仓 · {engine}</span>
+          {!!report.usage?.thinkingConfirmed&&<span>深度思考已验证</span>}
           {report.mode === 'demo' && <span>模拟数据</span>}
           <a href={'/api/reports/' + encodeURIComponent(report.id) + '/export'} download><Download size={14}/>导出日报</a>
         </div>
       </div>
     </article>
-    {!!report.warnings.length && <details className="warning">
-      <summary><TriangleAlert size={16}/>本期有 {report.warnings.length} 项提示 <ChevronDown size={15}/></summary>
-      {report.warnings.map((t,i) => <p key={i}>{t}</p>)}
-    </details>}
     <div className="reading-grid">
       <div className="reading-main">
-        <Perspectives report={report} openSource={setSource} />
+        <ResearchStory canAsk={canAsk} report={report} openSource={setSource} />
         {report.watch.length > 0 && <section className="sheet watch-list">
-          <h2><NotebookPen size={19}/>后续关注</h2>
+          <h2><NotebookPen size={19}/>下一步验证</h2>
           <ol>{report.watch.map((w,i) => <li key={i}><span>{String(i+1).padStart(2,'0')}</span>{w}</li>)}</ol>
         </section>}
+        <details className="analyst-fold" open={!report.insights?.length}>
+          <summary><Layers3 size={18}/>展开分析师附注与引用<ChevronDown size={16}/></summary>
+          <Perspectives report={report} openSource={setSource}/>
+        </details>
       </div>
       <aside className="reading-aside">
+        <section className="sheet shortcuts">
+          <div className="section-head"><h2><Settings2 size={18}/>我的日报</h2><button className="link" onClick={manage}>管理持仓 <ArrowRight size={14}/></button></div>
+          <p>添加持仓后，望潮会汇总公告、政策与市场讨论，生成一份带原文的研究报告。</p>
+          <div className="holding-list">{report.holdings.map(h=>{
+            const run=report.searches?.find(s=>s.issuer===h.issuerId)
+            return <a key={h.symbol} href={run?'#search/'+run.id:'#search'}>
+              <strong>{h.name}</strong><small>{h.symbol}</small><span>查档案 <ArrowUpRight size={14}/></span></a>
+          })}</div>
+          {schedule&&<button className="scheduleJump" onClick={manage}><CalendarClock size={16}/>{schedule.enabled?'每天 '+schedule.time+' 生成':'设置早报时间'}<ArrowRight size={14}/></button>}
+        </section>
+        <section className="sheet coverage">
+          <h2><FileSearch size={18}/>报告依据</h2>
+          <button className="source-total" onClick={()=>setSource(-1)}>查看全部 {report.evidence.length} 份材料 <ArrowRight size={15}/></button>
+          <div className="breakdown">{(['filing','policy','community','news','quote','industry'] as const).map(k=>{
+            const n=report.evidence.filter(e=>e.kind===k).length
+            return n?<span key={k}>{kindNames[k]} {n}</span>:null
+          })}</div>
+          {!!report.warnings.length && <details className="coverage-notes">
+            <summary><TriangleAlert size={15}/>数据缺口与复核提示 · {report.warnings.length} <ChevronDown size={14}/></summary>
+            {report.warnings.map((t,i)=><p key={i}>{t}</p>)}
+          </details>}
+        </section>
         <section className="review">
           <div className="section-head">
-            <h2><MessageCircleMore size={20}/>研究过程</h2>
+            <h2><MessageCircleMore size={20}/>专家如何得出结论</h2>
             <span>{report.messages.length} 条发言</span>
           </div>
           <div className="participants">
@@ -211,29 +315,9 @@ export function Daily({ report, manage, goBack, backToToday }: {
         {report.usage && <details className="sheet usage">
           <summary>本期用量　{report.usage.estimate===null?'费用未知':'约 ¥'+report.usage.estimate.toFixed(4)}<ChevronDown size={15}/></summary>
           <p>模型 {report.usage.modelCalls} 次，联网补查 {report.usage.searchCalls} 次。已返回的用量为输入 {report.usage.input}、输出 {report.usage.output} tokens，其中缓存命中 {report.usage.cached}。</p>
+          {!!report.usage.thinkingCalls&&<p>高强度思考请求 {report.usage.thinkingCalls} 次，确认返回推理的调用 {report.usage.thinkingConfirmed??0} 次。{report.usage.reasoningTokens!=null?'其中推理 '+report.usage.reasoningTokens+' tokens，已包含在输出内。':'接口未单列推理用量。'}</p>}
           <small>按旧版预算单价估算，实际费用以服务商账单为准。</small>
         </details>}
-        <section className="sheet report-stocks">
-          <div className="section-head">
-            <h2><Layers3 size={18}/>本期持仓</h2>
-            <button className="link" onClick={manage}>管理 <ArrowRight size={14}/></button>
-          </div>
-          <ul>{report.holdings.map(h => <li key={h.symbol}>
-            {report.searches?.some(s=>s.issuer===h.issuerId)?
-              <a className="link" title="查看本期检索快照" href={'#search/'+report.searches.find(s=>s.issuer===h.issuerId)!.id}>{h.name} ↗</a>:
-              <strong>{h.name}</strong>}<span>{h.symbol}</span>
-          </li>)}</ul>
-        </section>
-        <section className="sheet report-sources">
-          <div className="section-head">
-            <h2><FileText size={18}/>本期资料</h2><small>{report.evidence.length} 条</small>
-          </div>
-          {report.evidence.slice(0,3).map((e,i) => <button key={e.id} onClick={() => setSource(i)}>
-            <span className="index">{i+1}</span><span>{e.title}</span>
-          </button>)}
-          {report.evidence.length ? <button className="link" onClick={() => setSource(-1)}>查看全部资料 <ArrowRight size={14}/></button> :
-            <p className="muted note">暂无可核对的资料。</p>}
-        </section>
       </aside>
     </div>
     {discussion && <Discussion report={report} openSource={setSource} close={() => setDiscussion(false)}/>}

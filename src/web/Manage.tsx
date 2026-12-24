@@ -27,7 +27,7 @@ function ScheduleForm({ original, busy, save }: {
     <p className="muted">{enabled ? '每天最多自动生成一期。在设定时间之后启动服务时，若当天暂无日报，将自动补生成。' : '自动生成已关闭。仍可随时手动生成日报。'}</p>
     <label htmlFor="schedule-time">每天生成时间 · 北京时间</label>
     <input id="schedule-time" type="time" value={time} onChange={e => setTime(e.target.value)} disabled={busy || !enabled} required />
-    <p className="muted note">定时采集和研究仅在本地服务运行时执行。</p>
+    <p className="muted note">要在开盘前阅读，可设为 08:00。仅在本地服务运行时执行。</p>
     <button className="primary" disabled={busy || !time || (enabled === original.enabled && time === original.time)}>保存设置</button>
   </form>
 }
@@ -43,7 +43,7 @@ export function Manage({ app, busy, toggle, schedule, reload }: {
   const [waiting, setWaiting] = useState(false)
   const [confirmError, setConfirmError] = useState(false)
   return <>
-    <div className="page-title"><h1>持仓与数据源</h1><p>按持仓匹配资料，同一行业的公共数据共享采集。</p></div>
+    <div className="page-title"><h1>持仓与定时</h1><p>按持仓匹配资料，同一行业的公共数据共享采集。</p></div>
     <div className="reading-grid settings">
       <section className="sheet holdings">
         <div className="section-head"><h2><Layers3 size={19}/>管理持仓</h2><small>已添加 {app.holdings.length} / {app.catalog.length} 只</small></div>

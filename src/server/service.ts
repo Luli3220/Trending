@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { AppState, Report, ReportMeta, SourceMode } from '../contracts.ts'
 import { DataService } from '../data/index.ts'
-import { runResearch } from '../research/index.ts'
+import { askAnalyst, runResearch } from '../research/index.ts'
 import { checkReport } from '../research/check.ts'
 import { modelEnabled } from './model.ts'
 import { searchEnabled } from './search.ts'
@@ -145,6 +145,23 @@ export class Workspace {
       .get(this.owner,this.mode,date)
   }
 
+  async ask(id:string,body:Record<string,unknown>){
+    const report=this.report(id)
+    if(!modelEnabled())throw new AppError(409,'当前没有启用分析模型')
+    if(this.busy)throw new AppError(409,'请等待本轮研究结束')
+    const {question,index,role}=body
+    if(report.createdAt!==body.createdAt)throw new AppError(409,'本期内容已更新，请刷新后重试')
+    const selected=report.sections.find(s=>s.role===role)
+    if(typeof question!=='string'||!question.trim()||question.length>300||!selected||
+       typeof index!=='number'||!Number.isInteger(index)||!report.insights?.[index])
+      throw new AppError(400,'请确认分析师、问题与引用的段落')
+    try{
+      return await measure(async usage=>({answer:await askAnalyst(report,index,selected.role,question.trim()),usage}))
+    }catch{
+      throw new AppError(502,'模型未返回可核对的答案，请检查原文或缩小问题范围。')
+    }
+  }
+
   async generate() {
     if (this.busy) throw new AppError(409,'这期日报还在生成，请稍后查看')
     const holdings = this.data.holdings(this.owner)
@@ -157,7 +174,13 @@ export class Workspace {
       if (!evidence.length) throw new AppError(503,'当前没有可用材料，请查看数据源状态后重试')
       const {result,usage}=await measure(async usage=>{
         await planIntervals(this.db,sources,(id,min,reason) => this.data.applyCadence(id,min,reason))
-        const result=await this.research({date,holdings,evidence,mode:this.mode})
+        const prev=this.db.prepare('SELECT id FROM app_reports WHERE owner=? AND mode=? AND date<? ORDER BY date DESC LIMIT 1')
+          .get(this.owner,this.mode,date)
+        const last=prev?this.report(String(prev.id)):null
+        const previous=last && last.holdings.length===holdings.length &&
+          holdings.every(h=>last.holdings.some(other=>other.symbol===h.symbol)) ?
+          {date:last.date, headline:last.headline, watch:last.watch}:undefined
+        const result=await this.research({date,holdings,evidence,mode:this.mode,previous})
         return {result,usage}
       })
       if (this.mode==='live') checkReport(result,date,holdings)
