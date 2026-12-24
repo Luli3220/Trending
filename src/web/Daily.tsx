@@ -157,7 +157,8 @@ function Perspectives({report, openSource}: References) {
   </section>
 }
 
-function Question({report,index,openSource,close}:References&{index:number;close:()=>void}){
+function Question({report,index:initial,openSource,close}:References&{index:number;close:()=>void}){
+  const [index,setIndex]=useState(initial)
   const point=report.insights![index]
   const [role,setRole]=useState(/政策|补贴/.test(point.title)?'macro':/股价|行情/.test(point.title)?'market':'fundamental')
   const [question,setQuestion]=useState('这个判断最容易被误读的地方是什么？什么新数据会改变它？')
@@ -166,7 +167,10 @@ function Question({report,index,openSource,close}:References&{index:number;close
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
   return <Modal title="追问本期分析师" close={close} drawer>
-    <p className="question-topic">{point.title}</p>
+    <select aria-label="选择要追问的段落" className="pick-passage" value={index} disabled={busy} onChange={e=>{setIndex(Number(e.target.value));setAnswer(undefined);setError('')}}>
+      {report.insights!.map((p,i)=><option key={i} value={i}>{p.fact.slice(0,25)}{p.fact.length>25?'…':''}</option>)}
+    </select>
+    <p className="question-topic">{point.fact}</p>
     <form className="question" onSubmit={async event=>{
       event.preventDefault()
       if(busy)return
@@ -219,20 +223,13 @@ function ResearchStory({report,openSource,canAsk}:References&{canAsk?:boolean}){
   }
   return <section className="sheet storybook">
     <div className="section-head"><h2><BookOpen size={19}/>本期解读</h2>
-      <small>{report.previousDate?'参考上期 '+report.previousDate:'按本期材料分析'}</small>
+      {canAsk&&!!points.length&&<button className="link" onClick={()=>setAsking(0)}><MessageCircleMore size={15}/>追问分析师</button>}
     </div>
-    {points.map((p,i)=><article key={i} className="chapter">
-      <div className="chapter-head"><span>0{i+1}</span><h3>{p.title}</h3>
-        {canAsk&&<button className="link" onClick={()=>setAsking(i)}><MessageCircleMore size={15}/>追问分析师</button>}
-      </div>
-      <p>{p.fact}</p>
-      {bridges.filter(b=>points.findIndex(x=>x.evidenceIds.includes(b.id))===i).map(chart)}
-      <p>{p.reading}</p>
-      <div className="boundary"><strong>判断边界</strong><p>{p.caveat}</p></div>
-      <Citations ids={p.evidenceIds} report={report} openSource={openSource}/>
-    </article>)}
+    <article className="story-prose">
+      {points.map((p,i)=><p key={i}>{[p.fact,p.reading,p.caveat].filter(Boolean).join('')}<Citations ids={p.evidenceIds} report={report} openSource={openSource}/></p>)}
+    </article>
     {asking!==null&&<Question report={report} openSource={openSource} index={asking} close={()=>setAsking(null)}/>}
-    {bridges.filter(b=>!points.some(x=>x.evidenceIds.includes(b.id))).map(chart)}
+    {bridges.map(chart)}
   </section>
 }
 
@@ -269,10 +266,10 @@ export function Daily({ report, manage, goBack, backToToday, schedule, canAsk }:
     <div className="reading-grid">
       <div className="reading-main">
         <ResearchStory canAsk={canAsk} report={report} openSource={setSource} />
-        {report.watch.length > 0 && <section className="sheet watch-list">
-          <h2><NotebookPen size={19}/>下一步验证</h2>
-          <ol>{report.watch.map((w,i) => <li key={i}><span>{String(i+1).padStart(2,'0')}</span>{w}</li>)}</ol>
-        </section>}
+        {report.watch.length>0&&<details className="analyst-fold">
+          <summary><NotebookPen size={18}/>下期跟踪的问题<ChevronDown size={16}/></summary>
+          <section className="sheet">{report.watch.map((w,i)=><p key={i}>{w}</p>)}</section>
+        </details>}
         <details className="analyst-fold" open={!report.insights?.length}>
           <summary><Layers3 size={18}/>展开分析师附注与引用<ChevronDown size={16}/></summary>
           <Perspectives report={report} openSource={setSource}/>

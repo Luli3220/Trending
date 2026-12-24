@@ -8,10 +8,13 @@ export function markdown(r: Report) {
     '',r.holdings.map(h=>h.name+'（'+h.symbol+'）').join(' · '),'',
     '## '+plain(r.headline),'',plain(r.brief),'',
   ]
-  if(r.insights?.length)lines.push('## 本期解读','')
   for(const p of r.insights??[]){
     const refs=p.evidenceIds.map(id=>r.evidence.findIndex(e=>e.id===id)+1).filter(Boolean)
-    lines.push('### '+plain(p.title),'',plain(p.fact),'',plain(p.reading),'','**判断边界**　'+plain(p.caveat),'','参考材料 '+refs.join('、'),'')
+    const links=refs.map(n=>{
+      const url=r.evidence[n-1].url
+      return url&&/^https:\/\//.test(url)&&!/[<>\s]/.test(url)?' [〔'+n+'〕](<'+url+'>)':' 〔'+n+'〕'
+    })
+    lines.push(plain([p.fact,p.reading,p.caveat].filter(Boolean).join(''))+links.join(''),'')
   }
   for(const b of r.bridges??[]){
     const i=r.evidence.findIndex(e=>e.id===b.id)
@@ -20,15 +23,15 @@ export function markdown(r: Report) {
       ...b.rows.map(x=>'| '+x.label+' | '+x.prior+' | '+x.current+' | '+(x.delta>0?'+':'')+x.delta+' |'),'',
       '单月同比 '+b.yoy+'%　年内累计同比 '+b.cumulative+'%　按销量列复算，参考材料 '+(i+1),'')
   }
-  if (r.watch.length) lines.push('## 下一步验证','',...r.watch.map(item=>'- '+plain(item)),'')
-  lines.push('## 分析师附注','')
+  if (r.watch.length) lines.push('<details><summary>下一步验证</summary>','',...r.watch.map(item=>plain(item)),'','</details>','')
+  lines.push('<details><summary>分析师附注</summary>','')
   for (const s of r.sections) {
     const refs = s.evidenceIds.map(id=>r.evidence.findIndex(e=>e.id===id)+1).filter(Boolean)
     const text = s.full.startsWith(s.summary) ? s.full : s.summary+'\n\n'+s.full
     lines.push('### '+role[s.role]+' · '+plain(s.title),'',plain(text),'')
     if (refs.length) lines.push('参考材料 '+refs.join('、'),'')
   }
-  lines.push('## 参考材料','')
+  lines.push('</details>','','## 参考材料','')
   for (const [i,e] of r.evidence.entries()) {
     const title = plain(e.title.replace(/\s+/g,' '))
     const link = e.url && /^https?:\/\//.test(e.url) && !/[<>\s]/.test(e.url) ?

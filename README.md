@@ -1,6 +1,6 @@
 # 望潮 · 持仓研究日报
 
-每天一份持仓报告。先读导读、本期解读和下一步验证，再按需要查看原件、分析师附注与讨论回放。持仓与定时页面可设定北京时间，例如 08:00。系统只负责整理材料和辅助研究，不执行交易。
+每天一份持仓报告。阅读导语和连贯的正文，点击段末编号核对原件，在正文后查看对照表，按需展开下期问题、分析师附注与讨论回放。持仓与定时页面可设定北京时间，例如 08:00。系统只负责整理材料和辅助研究，不执行交易。
 
 ## 运行望潮
 
@@ -27,9 +27,11 @@ npm start
 - `npm start` 使用本机 .env 配置。新环境未配置时以演示模式启动。Windows 和 macOS 启动脚本也读取 .env。
 - `npm run demo` 强制进入本地规则演示，使用 8078 和 private/briefs.sqlite。
 - `npm run live` 使用本机 DEEPSEEK_API_KEY 启动独立的真实研究实例，使用 8079 和 private/edition.sqlite。首次需添加持仓。启用官方模型的高强度思考与联网补查，不自动打开新的付费定时任务。与同配置的 npm start 二选一。
-- 一次「更新今日日报」替换同一天的旧报告。启用模型后，点击解读旁的「追问分析师」可向一位分析师单次提问。问题、段落主题及本期相关摘录会发送给模型，引用与数字校验失败时不展示答案。追问不会改写原报告、主动联网或发起多人会话。普通阅读、打开引用和回放都不触发模型。
+- 一次「更新今日日报」替换同一天的旧报告。启用模型后，从「本期解读」右上角点击「追问分析师」，在同一入口选择本期段落，向一位分析师单次提问。问题、段落主题及本期相关摘录会发送给模型，引用与数字校验失败时不展示答案。追问不会改写原报告、主动联网或发起多人会话。普通阅读、打开引用和回放都不触发模型。
 - 生成日报时，若上一个报告日的持仓完全相同，会把上期标题和待核实问题作为线索提交给模型。公司产销表只有当销售列、单位、同期及累计分项能勾稽时才生成拆解。累计缺口是同口径条件下的算术情景，不是业绩预测。型号、统计期不匹配或同批出现更正稿时不自动使用原稿拆解。程序检查数值与部分指标混用，不能保证模型的语义推断正确。
 - 投研方法借鉴 [Thesis Tracker](https://github.com/anthropics/financial-services/blob/main/plugins/vertical-plugins/equity-research/skills/thesis-tracker/SKILL.md)、[Earnings Analysis](https://github.com/anthropics/financial-services/blob/main/plugins/vertical-plugins/equity-research/skills/earnings-analysis/SKILL.md) 与 [Morning Note](https://github.com/anthropics/financial-services/blob/main/plugins/vertical-plugins/equity-research/skills/morning-note/SKILL.md)。角色研究方法与日报编排规则位于 src/research/evidence.ts 和 src/research/briefing.ts，无外部 Skill 运行时依赖。
+
+生成真实日报时，若取得可拆解的 A 股产销快报，程序会按发行人和统计月回查上年同期快报，核对销量、累计销量和出口注释。11 月另查上年 12 月原件，先验证上年累计数再计算全年追平线。对照文件不作为新增事件。文件缺失或口径不符时跳过该对照。导出的 Markdown 与网页使用同一批段落和原文引用。模型输出校验失败时可按核对过的公告数据重新组织正文。
 
 ## 检索工作台
 

@@ -1,4 +1,4 @@
-import {checkedLead,ruleInsights,yearGap} from './briefing.ts'
+import {checkedLead,ruleInsights,yearGap,salesStory} from './briefing.ts'
 import type {ResearchResult, Security} from '../contracts.ts'
 
 // 离线校验仅用于正式日报。保留讨论原文，便于追溯模型实际说过的话。
@@ -75,6 +75,24 @@ export function applySales(r:ResearchResult,date:string,holdings:Security[]){
     const gap=yearGap(b)
     const primary=r.insights?.[0]
     const single=new Set(holdings.map(h=>h.issuerId)).size===1
+    const name=holdings.find(h=>e.symbols.includes(h.symbol))?.name??''
+    const story=single?salesStory(b,name):undefined
+    const prose=r.insights?.filter(p=>!p.reading&&!p.caveat)??[]
+    if(story){
+      const end=b.context!.december!, x=b.context!.exports!
+      const salesRefs=prose.flatMap(p=>p.evidenceIds)
+      const body=prose.map(p=>p.fact).join('').replaceAll(',','')
+      const verified=prose.length>=2&&[b.id,x.id,end.id].every(id=>salesRefs.includes(id))&&
+        body.includes(String(end.required))&&body.includes(String(x.current))&&
+        !/不能据此|尚待核实|纯电出口拉动|不构成投资|^\d+[、.]/m.test(body)
+      if(!verified) {
+        Object.assign(r,story)
+        r.warnings.push('正文采用三份公告的交叉计算结果。')
+        if(r.engine==='llm')r.engine='mixed'
+      }
+      return
+    }
+    if(prose.length>=2 && r.headline!=='持仓资料与待核实事项')return
     const isLead=!primary||r.headline==='持仓资料与待核实事项'||
       (single && /销量|纯电|插混|产销|增\d+辆/.test(r.headline))||
       (primary.evidenceIds.includes(b.id)&&/销量|纯电|插混/.test(primary.title+primary.fact))

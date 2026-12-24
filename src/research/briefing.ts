@@ -36,8 +36,9 @@ export function prepare(input:ResearchInput) {
   const bridges:SalesBridge[]=[]
   const evidence=input.evidence.map(e=>{
     const b=salesBridge(e)
-    if(!b || input.evidence.some(other=>other.kind==='filing' && other.title.includes(b.period+'产销快报') &&
+    if(e.baseline||!b || input.evidence.some(other=>other.kind==='filing' && other.title.includes(b.period+'产销快报') &&
         /补充|修订|更正/.test(other.title) && other.symbols.some(s=>e.symbols.includes(s))))return e
+    if(e.salesContext)b.context=e.salesContext
     bridges.push(b)
     const changes=b.rows.map(row=>row.label+(row.delta<0?'减少':'增加')+Math.abs(row.delta)+'辆').join('，')
     return {...e,text:'按销量列复算，'+b.period+'较上年同月'+changes+'。\n'+e.text}
@@ -46,13 +47,11 @@ export function prepare(input:ResearchInput) {
 }
 
 export const editorSkill = [
-  '你是持仓日报主编。读者只看这一篇也应理解发生了什么、为什么与持仓有关、还不能得出什么结论、下一次如何验证。用清楚的中文短句，不写口号。',
-  '先找最影响判断的一处差异，按重要性串成一篇报告。先讲企业经营，再讲会改变判断的政策或传闻，再给验证条件。无关材料略去。优先公司原文及程序复算。只披露本月出口量时不得称为出口增量。执行日期以系统 effectiveDates 为准。不要在正文中写 E1 等编号。旧披露标明期间，不写成今日新闻。比较上期未决问题时只用本期可见证据，首次阅读不声称观点发生变化。',
-  '标题要包含主体与核心矛盾，导读给出主结论和边界。正文按问题组织，持仓较多时照顾有实质变化的公司。若给出销量拆分，解释增长由哪一项贡献、哪一项抵消，区分单月与累计，不能从批发或产销推断国内零售、利润和订单。引用增减量一律原样使用复算结果，必须使用“增加/减少”加整数辆，不得改用约数或万辆，下降写“减少”或带负号。不要据很少的帖子概括市场情绪。',
-  '每条写一项能核对的事实、它通过什么机制影响哪个判断、一种其他解释或证据缺口。用具体名词，避免“关注后续进展”。没有证据就少写。建议核实项要写清下一份材料或指标，以及哪种结果能改变判断。不编造发布日期或市场预期。避免重复。',
-  '返回 JSON 对象，含 headline（26字内）、brief（100字内）、insights（1至3项）、watch（1至3个可核验条件字符串，每个80字内）。',
-  'insights 每项格式 {"title":"一句具体判断","fact":"主体、时间、事实和比较口径","reading":"意义和传导路径","caveat":"反证或局限","evidenceIds":["E1"]}。三个段落各80字内。仅引用本条实际依赖的材料编号，首条覆盖导读。不得在正文插入编号。'
-].join('\n')
+  '你是给长期股东写财经短评的编辑。只选一条能改变读者判断的主线，写成一篇连贯的短文。直接告诉他看完原件后发现了什么、为什么重要。用具体主体和动词，保留自然的承接，避免官话。',
+  '标题直接点出反差。导语一两句交代最值得知道的变化。正文接着解释它，勿重复导语或把表格逐行念一遍。段落之间按同一个问题推进，收尾给出一个可以用下一份材料检验的判断。不要标题列表、序号、标签、免责声明或重复提醒风险。不要用“可能……不能据此……”收尾。不可靠线索直接舍弃，关键缺口只在影响判断时用一句话说明。',
+  '只用可引用材料，不编造原因、预期、日期或预测。尊重报告期，旧披露标明日期，历史对照只作基数。若有出口对照，比较出口增量和总增量，扣除出口后的余项不是终端零售；按车型与按地区是同一批车的两种切法，不可相加或推断纯电出口。有12月追平值时，把它作为可核对的收尾。数字保留整数辆及原始精度，不用约数。不要在正文写证据编号。',
+  '返回 JSON 对象，headline（28字内）、brief（100字内）、paragraphs（2到4段，每段只写正文及证据，格式为 {"text":"完整自然段","evidenceIds":["E1"]}）、watch（留给下次研究的一项问题，80字内的字符串数组）。'
+].join('\\n')
 
 export function checkedLead(b:SalesBridge,e:Evidence,holdings:Security[]){
   const name=holdings.find(h=>e.symbols.includes(h.symbol))?.name??''
@@ -92,14 +91,36 @@ export function ruleInsights(input:ResearchInput,sections:ReportSection[],bridge
   const find=(kind:Evidence['kind'],re:RegExp)=>input.evidence.find(e=>e.kind===kind&&re.test(e.text))
   const wholesale=find('filing',/整车批发量/), retail=find('industry',/终端零售/), survey=find('news',/走访.{0,15}只覆盖/),rumor=find('community',/全国降价/)
   if(input.mode==='demo' && wholesale && retail)out.push({title:'批发增长能说明终端需求回暖吗？',
-    fact:first(wholesale)+'。'+first(retail)+'。', reading:'批发记录车企出货，国内零售记录消费者购车。海外出货和经销商补库都可能改变批发量。',
-    caveat:'直接相减无法衡量市场份额。还要对照同月国内零售和渠道库存。',evidenceIds:[wholesale.id,retail.id]})
-  if(input.mode==='demo' && survey&&rumor)out.push({title:'门店促销的证据只覆盖局部样本',
-    fact:survey.text.split('\n').at(-1)!,reading:'指定车型的限时优惠可能用于清理库存，不能据此推断全系成交价都已下调。',
-    caveat:'仍缺品牌统一通知和更多地区的同款车成交价。',evidenceIds:[survey.id,rumor.id]})
+    fact:first(wholesale)+'。这批车里，有多少已经交到国内消费者手中？'+first(retail)+'。行业统计只算国内零售，而车企的批发量还包括海外出货和经销商进货。', reading:'',caveat:'',evidenceIds:[wholesale.id,retail.id]})
+  if(input.mode==='demo' && survey&&rumor&&survey.text.includes('库存车型'))out.push({title:'门店促销的证据只覆盖局部样本',
+    fact:'再看门店。'+survey.text.split('\n').at(-1)!.split('。')[0]+'。',reading:'这波优惠集中在库存车上。下一次走访，可以比较同一城市、同一配置的新到店车辆和库存车各卖多少钱。',caveat:'',evidenceIds:[survey.id,rumor.id]})
   if(!out.length){
     const s=sections.find(v=>v.role==='fundamental' && v.evidenceIds.length)
     if(s)out.push({title:s.title,fact:trim(s.summary,160),reading:'本期资料只支持摘录所列的统计期间和口径。',caveat:'缺少可比数据，暂不判断趋势。',evidenceIds:s.evidenceIds})
   }
   return out
+}
+
+// If the editor cannot cite its figures, use reproducible comparisons from the
+// same filings instead of attaching a warning to every paragraph.
+export function salesStory(b:SalesBridge,name:string){
+  const x=b.context?.exports, end=b.context?.december
+  if(!x||!end)return
+  const [ev,plug,commercial,total]=b.rows
+  if(!(ev.delta+plug.delta>0 && plug.delta<0 && total.delta>0 && x.delta>total.delta && commercial.delta>0 && b.cumulative<0))return
+  const n=(v:number)=>v.toLocaleString('zh-CN')
+  const headroom=total.current-end.required
+  const month=b.period.split('年')[1]
+  const share=Math.round(-plug.delta/ev.delta*100)
+  const paragraph=(fact:string,refs:string[]):Insight=>({title:trim(fact,42),fact,reading:'',caveat:'',evidenceIds:refs})
+  return {
+    headline:name+month+'出口增量超过了总销量增量',
+    brief:b.period+'，'+name+'新能源汽车销量同比增长 '+b.yoy+'%，多卖了 '+n(total.delta)+' 辆。同期出口多了 '+n(x.delta)+' 辆，'+(x.delta>2*total.delta?'是总销量增量的两倍多。':'超过了总销量的增量。'),
+    insights:[
+      paragraph('去年'+month+'，'+name+'出口新能源汽车 '+n(x.prior)+' 辆，今年同期升至 '+n(x.current)+' 辆。两年的总销量分别扣掉出口，剩下的部分同比少了 '+n(-x.residualDelta)+' 辆。如果同期上险量持平、经销商库存下降，这个差额就更像是渠道在消化库存。',[b.id,x.id]),
+      paragraph('车型结构也在变。纯电动乘用车同比多卖了 '+n(ev.delta)+' 辆，插混销量的下滑抵消了其中约 '+share+'%。两者相抵，乘用车净增 '+n(ev.delta+plug.delta)+' 辆。至于纯电增长有多少来自海外，快报只给出了所有车型的出口总数。',[b.id]),
+      paragraph('前 11 个月，'+name+'累计销量仍比去年同期低 '+Math.abs(b.cumulative)+'%。去年全年卖了 '+n(end.annual)+' 辆，今年截至 11 月已卖出 '+n(b.cumulativeUnits)+' 辆。按同一口径，12 月卖到 '+n(end.required)+' 辆就能追平去年。'+(headroom>=0?'换句话说，即使比 11 月少卖 '+n(headroom)+' 辆，全年销量也能持平。':'这比 11 月还要多卖 '+n(-headroom)+' 辆。'),[b.id,end.id])
+    ],
+    watch:['下期用 12 月销量对照 '+n(end.required)+' 辆的全年追平线。']
+  }
 }

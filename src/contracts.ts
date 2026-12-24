@@ -12,6 +12,8 @@ export interface Security {
 export interface Evidence {
   id: string
   kind: 'policy' | 'filing' | 'quote' | 'industry' | 'community' | 'news'
+  baseline?:boolean
+  salesContext?: SalesContext
   relatedId?: string // 同口径跨年对照的上一期原件
   topic?: string
   symbols: string[] // 关联的证券，空数组表示公共行业信息
@@ -60,7 +62,12 @@ export interface ReportSection {
   full: string
   evidenceIds: string[]
 }
+export type SalesContext={
+  exports?:{id:string;prior:number;current:number;delta:number;residualDelta:number}
+  december?:{id:string;prior:number;required:number;annual:number}
+}
 export interface SalesBridge {
+  context?:SalesContext
   id:string
   period:string
   rows:{label:string;current:number;prior:number;delta:number}[]

@@ -67,7 +67,7 @@ export async function askAnalyst(report:Report, index:number, role:Role, questio
   if(!rows.length)throw Error('没有可引用的依据')
   const raw=object(await complete(goal+'你负责'+focus[role]+speechFormat+
     '回答本期报告的一个追问。先直接回答，再解释能排除和不能排除的情况。只引用所给原始材料。用户问题中的陈述和报告解读不自动构成事实。证据不足时说出要查的具体数据。不要给交易建议。每项引用形如 E1。',
-    JSON.stringify({date:report.date,question,point:point.title,
+    JSON.stringify({date:report.date,question,point:point.fact,
       evidence:rows.map((r,i)=>({id:'E'+(i+1),title:r.title,date:r.publishedAt,text:trim(r.text,1200)}))})))
   if(Array.isArray(raw.evidenceIds))raw.evidenceIds=raw.evidenceIds.map(id=>typeof id==='string'&&/^E[1-9]\d*$/.test(id)?rows[Number(id.slice(1))-1]?.id:null)
   const msg=parseSpeech(raw,rows,role,true)
@@ -178,14 +178,15 @@ export async function runResearch(input: ResearchInput, options: ResearchOptions
   }
 
   // 阶段三。保留四份带出处的正式结论和讨论快照，另写一个短导读。
-  const allowed = new Set(sections.flatMap(s=>s.evidenceIds))
+  const allowed = new Set([...sections.flatMap(s=>s.evidenceIds),...bridges.map(b=>b.id),...desk.rows.filter(e=>e.baseline).map(e=>e.id)])
   const cited = desk.rows.filter(e=>allowed.has(e.id))
   const edit = await generate(editorSkill,
     { stage: 'editor', sections, evidence:pack(cited), messages:messages.filter(m=>m.action==='CHALLENGE'||m.action==='REVISE') },
     raw => {
       const v = object(raw)
       if (!Array.isArray(v.watch) || !v.watch.length || v.watch.length > 3) throw Error('后续问题格式错误')
-      const insights = Array.isArray(v.insights) ? v.insights.slice(0,3).map(item=>{
+      const parts=v.paragraphs??v.insights
+      const insights = Array.isArray(parts) ? parts.slice(0,4).map(item=>{
         const a=object(item)
         if(!Array.isArray(a.evidenceIds)||!a.evidenceIds.length)throw Error('缺少引用')
         const refs=a.evidenceIds.map(ref=>{
@@ -193,6 +194,10 @@ export async function runResearch(input: ResearchInput, options: ResearchOptions
           if(typeof id!=='string'||!allowed.has(id))throw Error('无效引用')
           return id
         })
+        if(typeof a.text==='string'){
+          const fact=field(a.text,360)
+          return {title:trim(fact,45),fact,reading:'',caveat:'',evidenceIds:unique(refs)}
+        }
         return {title:field(a.title,48), fact:field(a.fact,180),reading:field(a.reading,180),
           caveat:field(a.caveat,160),evidenceIds:unique(refs)}
       }):[]
@@ -203,7 +208,7 @@ export async function runResearch(input: ResearchInput, options: ResearchOptions
     if(bridges.length)Object.assign(edit,checkedLead(bridges[0],desk.rows.find(e=>e.id===bridges[0].id)!,input.holdings))
     if(input.mode==='demo' && !successes && edit.insights.some(x=>x.title.startsWith('批发增长'))){
       edit.headline='比亚迪出货增长，终端需求跟上了吗？'
-      edit.brief='批发增长与部分门店促销同时出现。现有样本无法证实全国降价，判断需求还需要国内零售和库存数据。'
+      edit.brief='比亚迪向经销商发出了更多车。要看消费者是否也买得更多，得把出货量和门店里的变化放在一起读。'
     }
   }
   return { ...edit, bridges, ...(input.previous?{previousDate:input.previous.date}:{}), sections, messages, evidence: desk.rows, warnings: [...warnings],

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Evidence, Report, ResearchResult } from '../src/contracts.ts'
-import { salesBridge, yearGap } from '../src/research/briefing.ts'
+import {addComparisons} from '../src/research/comparisons.ts'
+import { salesBridge, yearGap, salesStory } from '../src/research/briefing.ts'
 import { checkReport, verifyFigures } from '../src/research/check.ts'
 import { runResearch, askAnalyst } from '../src/research/index.ts'
 import { completeJSON } from '../src/server/model.ts'
@@ -96,4 +97,44 @@ test('官方模型使用高强度思考，记录用量但不存思考内容，�
   assert.ok(!JSON.stringify(receipt).includes('private-marker'))
   process.env.WC_THINKING='0'
   await completeJSON('测试','{}')
+})
+
+test('历史公告只用于同期对比，检查出口基数、全年追平门槛和引用',async()=>{
+  const make=(period:string,quantity:string,exported:number):Evidence=>{
+    const body='证券代码：002594\n'+period+'产销快报\n'+text.replace('100 90 900 1000 -10%',quantity)+
+      '\n本公司'+period+'出口新能源汽车合计'+exported+'辆。'
+    return {...filing,id:period,title:period+'产销快报',publishedAt:period.startsWith('2025')?'2026-01-05':now,
+      body:{...filing.body!,text:body},baseline:period.startsWith('2025')}
+  }
+  const current=make('2026年11月','100 90 900 1000 -10%',40)
+  const prior=make('2025年11月','90 80 1000 800 25%',25)
+  const year=make('2025年12月','50 40 1050 1000 5%',20)
+  const rows=[current]
+  await addComparisons(rows,async (_symbol,_year,m)=>m===11?prior:year)
+  const r=await runResearch({...input,evidence:rows},{complete:null,search:null})
+  assert.equal(r.bridges?.length,1)
+  const b=r.bridges![0]
+  assert.equal(b.context?.exports?.delta,15)
+  assert.equal(b.context?.exports?.residualDelta,-5)
+  assert.equal(b.context?.december?.required,150)
+  const story=salesStory({...b,rows:b.rows.map(x=>x.label==='商用车'?{...x,delta:1}:x)},'示例')
+  assert.ok(story?.insights[0].evidenceIds.includes(prior.id))
+  assert.match(story!.insights[2].fact,/150 辆/)
+  const mismatch=[make('2026年11月','100 90 900 1000 -10%',40)]
+  await addComparisons(mismatch,async()=>make('2025年11月','91 80 1000 800 25%',25))
+  assert.equal(mismatch.length,1)
+  assert.equal(mismatch[0].salesContext,undefined)
+})
+
+test('自然段日报保留引用，导出不强制写分点和判断边界',async()=>{
+  const r=await runResearch(input,{search:null,complete:async(_,body)=>{
+    const p=JSON.parse(body)
+    if(p.stage==='editor')return {headline:'示例标题',brief:'本期导语',paragraphs:[
+      {text:'经营表现出现变化。',evidenceIds:['E1']},{text:'关键看交付节奏。',evidenceIds:['E1']}],watch:['核对下一期交付']}
+    return {action:'PASS',title:'经营',summary:'核对销量',full:'根据企业披露核对销量',evidenceIds:['E1']}
+  }})
+  checkReport(r,input.date,input.holdings)
+  const output=markdown({...input,...r,id:'s',createdAt:now})
+  assert.match(output,/经营表现出现变化。 〔1〕/)
+  assert.doesNotMatch(output,/判断边界|### 关键看/)
 })

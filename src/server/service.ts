@@ -1,3 +1,4 @@
+import {addComparisons} from '../research/comparisons.ts'
 import { measure } from './usage.ts'
 import { SearchDesk } from '../search/index.ts'
 import { randomUUID } from 'node:crypto'
@@ -170,6 +171,7 @@ export class Workspace {
     const { date } = cnTime(this.clock())
     try {
       const {runs,evidence}=await this.desk.run('生成日报')
+      if(this.mode==='live')await addComparisons(evidence)
       const sources = this.data.sources(this.owner)
       if (!evidence.length) throw new AppError(503,'当前没有可用材料，请查看数据源状态后重试')
       const {result,usage}=await measure(async usage=>{
