@@ -1,3 +1,8 @@
+import { discussInRoom,post } from '../research/chat.ts'
+import { roles,trim,unique } from '../research/evidence.ts'
+import {completeJSON} from './model.ts'
+import {webSearch} from './search.ts'
+import type {ChatRecord,ChatSummary} from '../contracts.ts'
 import { measure } from './usage.ts'
 import { SearchDesk } from '../search/index.ts'
 import { randomUUID } from 'node:crypto'
@@ -24,6 +29,11 @@ const schema = `
   PRAGMA journal_mode=WAL;
   PRAGMA busy_timeout=5000;
   PRAGMA foreign_keys=ON;
+  CREATE TABLE IF NOT EXISTS app_chats (
+    id TEXT PRIMARY KEY, owner TEXT NOT NULL, mode TEXT NOT NULL, updated TEXT NOT NULL,
+    body TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS app_chat_history ON app_chats(owner,mode,updated);
   CREATE TABLE IF NOT EXISTS app_users (id TEXT PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS app_cadence(id TEXT PRIMARY KEY,estimated INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS app_schedule (
@@ -47,6 +57,7 @@ export class Workspace {
   private data: DataService
   private desk: SearchDesk
   private busy = false
+  private activeChats=new Map<string,Promise<void>>()
   private clock: () => Date
   private research: typeof runResearch
 
@@ -131,7 +142,7 @@ export class Workspace {
     return {
       searches:this.desk.history(), catalog:this.data.catalog(), holdings:this.data.holdings(this.owner),
       sources:this.data.sources(this.owner), schedule:this.schedule(), busy:this.busy,
-      modelEnabled:modelEnabled(), reports, mode:this.mode,
+      modelEnabled:modelEnabled(),webEnabled:this.mode==="live"&&searchEnabled(), reports, mode:this.mode,
       latest:reports[0] ? this.report(reports[0].id) : null,
     }
   }
@@ -143,6 +154,105 @@ export class Workspace {
   private forDay(date: string) {
     return this.db.prepare('SELECT id FROM app_reports WHERE owner=? AND mode=? AND date=?')
       .get(this.owner,this.mode,date)
+  }
+
+  chats():ChatSummary[]{
+    return this.db.prepare(`SELECT id,updated,json_extract(body,'$.title') title,json_extract(body,'$.status') status,
+      json_extract(body,'$.round') round FROM app_chats WHERE owner=? AND mode=? ORDER BY updated DESC`)
+      .all(this.owner,this.mode) as unknown as ChatSummary[]
+  }
+
+  chat(id:string):ChatRecord{
+    const row=this.db.prepare('SELECT body FROM app_chats WHERE owner=? AND mode=? AND id=?')
+      .get(this.owner,this.mode,id)
+    if(!row)throw new AppError(404,'群聊不存在')
+    return JSON.parse(String(row.body))
+  }
+
+  private saveChat(room:ChatRecord){
+    room.updated=this.clock().toISOString()
+    this.db.prepare(`INSERT INTO app_chats VALUES(?,?,?,?,?) ON CONFLICT(id)
+      DO UPDATE SET body=excluded.body,updated=excluded.updated WHERE app_chats.owner=excluded.owner AND app_chats.mode=excluded.mode`)
+      .run(room.id,this.owner,this.mode,room.updated,JSON.stringify(room))
+  }
+
+  stopChat(id:string){
+    const room=this.chat(id)
+    if(room.status==='active'){
+      room.status='stopped'
+      delete room.progress
+      post(room,'system','本轮已停止，已发出的请求仍可能产生用量。')
+      this.saveChat(room)
+    }
+    return room
+  }
+
+  sendChat(id:string|undefined,body:Record<string,unknown>){
+    const {question,participants,scope,web,reportId,index}=body
+    if(typeof question!=='string'||!question.trim()||question.length>600)
+      throw new AppError(400,'请输入 1 至 600 字的讨论问题')
+    if(!Array.isArray(participants)||participants.length<2||participants.length>4||
+      unique(participants).length!==participants.length||participants.some(r=>!roles.includes(r)))
+      throw new AppError(400,'请选择至少两位不同的分析师')
+    if(scope!=='all'&&scope!=='filings'&&scope!=='official')throw new AppError(400,'请选择资料范围')
+    if(web===true&&(scope!=='all'||this.mode!=='live'||!searchEnabled()))
+      throw new AppError(400,'当前来源范围不允许联网补查')
+    const clean=question.trim()
+    const restricted=/只(?:能|允许)?(?:看|用|接受|依据|参考)|仅(?:限|看|用|接受|依据|参考)/.test(clean)
+    const effective=restricted&&/公司公告|企业公告|公司披露/.test(clean)?'filings':
+      restricted&&/官方|正式原文/.test(clean)&&scope==='all'?'official':scope
+    let room:ChatRecord
+    if(id){
+      room=this.chat(id)
+      if(body.round!==room.round)throw new AppError(409,'群聊已经更新，请刷新后再发言')
+      if(room.status==='active')post(room,'system','收到新条件，上一轮尚未返回的答复不再采纳。')
+      if(room.scope!==effective)post(room,'system','资料范围已改变。旧版发言保留，超出范围的依据不再进入本轮。')
+    }else{
+      const report=typeof reportId==='string'?this.report(reportId):undefined
+      if(report&&report.createdAt!==body.createdAt)throw new AppError(409,'日报已更新，请重新选择讨论内容')
+      const point=typeof index==='number'?report?.insights?.[index]:undefined
+      if(index!=null&&!point)throw new AppError(400,'解读段落不存在')
+      room={id:randomUUID(),title:trim(point?.title??clean,36),mode:this.mode,
+        status:'active',round:0,updated:'',posts:[],participants:[],scope:'all',web:false,
+        source:report?{date:report.date,headline:report.headline,point:point?.title,ids:point?.evidenceIds??[]}:undefined,
+        holdings:report?.holdings??this.data.holdings(this.owner),
+        evidence:report?.evidence??this.data.evidence(this.owner)}
+    }
+    room.round++
+    delete room.usage
+    room.scope=effective
+    room.web=web===true&&effective==='all'
+    room.participants=participants
+    room.status='active'
+    room.progress=this.activeChats.has(room.id)?'等待上一轮请求结束，随后按新条件复核':'正在准备本轮资料'
+    post(room,'user',clean,[],effective==='filings'?'仅公司公告':effective==='official'?'公告与政策原文':'全部资料')
+    this.saveChat(room)
+    const active=()=>{
+      const current=this.chat(room.id)
+      return current.round===room.round && current.status==='active'
+    }
+    const publish=()=>{if(active())this.saveChat(room)}
+    const run=async()=>{
+      if(!active())return
+      try{
+        await measure(async usage=>{
+          room.usage=usage
+          await discussInRoom(room,{complete:modelEnabled()?completeJSON:null,search:room.web?webSearch:undefined,active,publish})
+        })
+        room.status='done'
+      }catch{
+        room.status='error'
+        post(room,'system','本轮未完成。已保留收到的发言，可补充问题重试。')
+      }
+      delete room.progress
+      publish()
+    }
+    // Never race two model requests from the same room. Superseded rounds cannot commit.
+    const job=(this.activeChats.get(room.id)??Promise.resolve()).then(run)
+    this.activeChats.set(room.id,job)
+    const release=()=>{if(this.activeChats.get(room.id)===job)this.activeChats.delete(room.id)}
+    void job.then(release,release)
+    return {id:room.id,round:room.round}
   }
 
   async ask(id:string,body:Record<string,unknown>){
@@ -209,6 +319,7 @@ export class Workspace {
   }
 
   async initialize() {
+    for(const room of this.chats())if(room.status==='active'&&!this.activeChats.has(room.id))this.stopChat(room.id)
     if (this.mode === 'demo' && !modelEnabled() && this.data.holdings(this.owner).length
         && !this.db.prepare('SELECT 1 FROM app_reports WHERE owner=? AND mode=?').get(this.owner,this.mode)) {
       await this.generate()

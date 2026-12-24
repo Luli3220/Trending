@@ -32,7 +32,7 @@ function field(value: unknown, limit: number) {
     /<think|https?:\/\/|建议(?:买入|卖出|清仓|加仓)/i.test(value)) throw Error('输出文本不合规')
   return value.trim()
 }
-function parseSpeech(data: unknown, rows: Evidence[], role: Role, initial: boolean): Speech {
+export function parseSpeech(data: unknown, rows: Evidence[], role: Role, initial: boolean): Speech {
   const v = object(data)
   const allowed = new Set(ids(rows))
   if (!Array.isArray(v.evidenceIds) || v.evidenceIds.some(id => !allowed.has(id))) throw Error('引用无效')
