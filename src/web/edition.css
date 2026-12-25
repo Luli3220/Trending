@@ -26,7 +26,7 @@
 .question small{line-height:1.7}
 .question .primary{justify-self:start}
 .question-error{color:var(--cin);font-size:14px;margin-top:14px}
-.question-result{border-top:1px solid var(--line);margin-top:24px;padding:18px 0 0 14px;border-left:2px solid var(--cin-soft)}
+.question-result{border-top:1px solid var(--line);margin-top:24px;padding:18px 0 0 14px;border-left:2px solid var(--cin)}
 .question-result h3{font-size:17px;line-height:1.6;margin-top:2px}
 .question-result>p:not(.ed-kai){font:15.5px/1.9 var(--serif);color:var(--body);margin-top:10px;white-space:pre-line}
 .question-search{margin-top:10px;font-size:12.5px;color:var(--muted)}
