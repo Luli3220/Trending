@@ -335,6 +335,14 @@ export function Daily({ report, manage, goBack, backToToday, schedule, canAsk, c
     <div className="reading-grid">
       <div className="reading-main">
         <ResearchStory canSearch={canSearch} canAsk={canAsk} report={report} openSource={setSource} />
+      </div>
+      <aside className="reading-aside">
+        {!!groups[0].heading&&<nav className="sheet contents" aria-label="本期目录">
+          <h2><List size={18}/>本期目录</h2>
+          {groups.map((g,i)=><button key={g.heading} onClick={()=>document.getElementById('chapter-'+i)?.scrollIntoView({block:'start'})}>
+            <small>{g.heading.slice(0,2)}</small>{g.heading.slice(3)}<ArrowRight size={14}/>
+          </button>)}
+        </nav>}
         <details className="sheet bibliography">
           <summary><FileSearch size={18}/>消息来源与引用 <small>{cited.length} 份</small><ChevronDown size={17}/></summary>
           {cited.map(e=>{
@@ -347,14 +355,6 @@ export function Daily({ report, manage, goBack, backToToday, schedule, canAsk, c
             </button>
           })}
         </details>
-      </div>
-      <aside className="reading-aside">
-        {!!groups[0].heading&&<nav className="sheet contents" aria-label="本期目录">
-          <h2><List size={18}/>本期目录</h2>
-          {groups.map((g,i)=><button key={g.heading} onClick={()=>document.getElementById('chapter-'+i)?.scrollIntoView({block:'start'})}>
-            <small>{g.heading.slice(0,2)}</small>{g.heading.slice(3)}<ArrowRight size={14}/>
-          </button>)}
-        </nav>}
         <section className="sheet shortcuts">
           <div className="section-head"><h2><Settings2 size={18}/>本期组合</h2><button className="link" onClick={manage}>我的公司 <ArrowRight size={14}/></button></div>
           {report.mode==='demo'&&<p>离线样稿仅说明阅读方式，未对以下公司开展真实研究。</p>}
