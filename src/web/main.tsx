@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowRight, Newspaper, History, Settings2, CalendarClock, Check, CircleHelp, LoaderCircle, NotebookText, RotateCw, X } from 'lucide-react'
+import { ArrowRight, Check, LoaderCircle, NotebookText, X } from 'lucide-react'
 import type { AppState, Report, Security, ResearchTrace } from '../contracts.ts'
 import { Brand } from './Illustration.tsx'
 import { ArchivePage, Manage } from './Manage.tsx'
@@ -10,8 +10,8 @@ import './style.css'
 import './edition.css'
 
 
-const pages = { daily: '研究日报', manage: '我的公司', archive: '往期日报' }
-const navIcons = { daily: Newspaper, archive: History, manage: Settings2 }
+const pages = { daily: '今日', archive: '往期', manage: '我的公司' }
+const titles = { daily: '研究日报', archive: '往期日报', manage: '我的公司' }
 type Page = keyof typeof pages
 const route = () => location.hash.slice(1) || 'daily'
 const change = (page: string) => { location.hash = page }
@@ -80,7 +80,7 @@ function App() {
     window.addEventListener('hashchange',onHash)
     return () => window.removeEventListener('hashchange',onHash)
   }, [])
-  useEffect(() => { document.title = pages[page] + ' · 望潮' }, [page])
+  useEffect(() => { document.title = titles[page] + '｜望潮' }, [page])
   useEffect(() => {
     if (toast) {
       const t = setTimeout(() => setToast(''), 2700)
@@ -152,7 +152,7 @@ function App() {
   const generate = () => void mutate('reports','POST',{background:app.mode==='live'},app.mode==='live'?'研究已在后台启动':'日报已生成')
   const generationButton = <button className="primary generate" onClick={generate} disabled={disabled || !app.holdings.length || (app.mode==='live'&&(!app.modelEnabled||!app.searchEnabled))}
       title={!app.holdings.length ? '请先添加公司' : '按当前持有和关注的公司重新研究'}>
-      {generating ? <LoaderCircle className="spin" size={15}/> : <RotateCw size={15}/>}{generating ? '生成中' : report && !changed && report.date === new Date(Date.now()+28800000).toISOString().slice(0,10) ? '更新日报' : '生成日报'}
+      {generating && <LoaderCircle className="spin" size={15}/>}{generating ? '研究中' : report && !changed && report.date === new Date(Date.now()+28800000).toISOString().slice(0,10) ? '重新研究' : '生成日报'}
     </button>
 
   return <>
@@ -160,10 +160,10 @@ function App() {
       <div className="page topbar-inner">
         <a href="#daily" className="brand-link" aria-label="望潮首页"><Brand/></a>
         <nav aria-label="主导航">
-          {(Object.keys(pages) as Page[]).map(p => <a key={p} href={'#'+p} aria-current={p === page ? 'page' : undefined}>{React.createElement(navIcons[p],{size:16})}{pages[p]}</a>)}
+          {(Object.keys(pages) as Page[]).map(p => <a key={p} href={'#'+p} aria-current={p === page ? 'page' : undefined}>{pages[p]}</a>)}
         </nav>
         <div className="top-tools">
-          <button className={'mode '+app.mode} onClick={() => setInfo(true)}><span/>{app.mode === 'demo' ? '演示模式' : app.modelEnabled&&app.searchEnabled?'在线研究':'仅浏览'} <CircleHelp size={13}/></button>
+          <button className={'mode '+app.mode} onClick={() => setInfo(true)}><span/>{app.mode === 'demo' ? '演示模式' : app.modelEnabled&&app.searchEnabled?'在线研究':'仅浏览'}</button>
           {generationButton}
         </div>
       </div>
@@ -193,13 +193,13 @@ function App() {
               mutate('holdings/'+encodeURIComponent(symbol),'DELETE',undefined,'已移除公司')}
             schedule={rule => mutate('schedule','PUT',rule,'定时设置已保存')}/>}
     </main>
-    <footer className="page footer"><span>望潮　·　仅供研究参考</span><button className="link" onClick={manage}><CalendarClock size={14}/>{app.schedule.enabled ? '每天 ' + app.schedule.time + ' 生成 · 北京时间' : '定时日报已关闭'}</button></footer>
+    <footer className="page footer"><span>望潮，仅供研究参考</span><button className="link" onClick={manage}>{app.schedule.enabled ? '每天北京时间 ' + app.schedule.time + ' 生成' : '定时日报已关闭'}</button></footer>
     {toast && <div className="toast" role="status"><Check size={15}/>{toast}</div>}
     {info && <Modal title="当前研究环境" close={() => setInfo(false)}>
       <p>{app.mode === 'demo' ? '当前使用模拟资料演示研究过程。数字、事件和企业披露仅作示例。' : '研究时，公司名单和分组将发给所配置的模型。商业情报、宏观政策和企业基本面三位专家可自主搜索公开资料、交叉复核，由主编成稿。'}</p>
       <p>{app.modelEnabled ? '模型分析已开启。生成报告可能消耗 API 额度，引用缺失时会要求补正。' : '当前未启用模型，仅演示模式可用样例。'}</p>
       <p>同一天重新生成将更新当期日报。自动生成仅在服务运行期间执行。</p>
-      <div className="button-row"><button className="secondary" onClick={()=>{setInfo(false);manage()}}>我的公司 <ArrowRight size={14}/></button></div>
+      <div className="button-row"><button className="secondary" onClick={()=>{setInfo(false);manage()}}>管理公司</button></div>
     </Modal>}
   </>
 }

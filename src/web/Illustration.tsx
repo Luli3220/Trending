@@ -1,20 +1,8 @@
-/* 原创海岸线插画。所有坐标来自固定参数，切换页面时不会随机改变。 */
 export function Brand() {
-  return (
-    <div className="brand">
-      <svg viewBox="0 0 44 44" width="42" height="42" aria-hidden="true">
-        <clipPath id="brand-disc"><circle cx="22" cy="22" r="21"/></clipPath>
-        <g clipPath="url(#brand-disc)">
-          <circle cx="22" cy="22" r="21" fill="#106b5c"/>
-          <circle cx="29" cy="13" r="4.6" fill="#f7c982"/>
-          <path d="M-4 25Q7 9 22 20T47 17M-4 32Q7 16 22 27T47 24M-4 39Q7 23 22 34T47 31"
-            fill="none" stroke="#fff" strokeWidth="2.8"/>
-        </g>
-      </svg>
-      <span>望潮<small>WANGCHAO</small></span>
-    </div>
-  )
+  return <div className="brand"><span>望潮</span></div>
 }
+
+/* 原创海岸线插画。所有坐标来自固定参数，切换页面时不会随机改变。 */
 
 export function Coast() {
   return (
