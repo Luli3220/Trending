@@ -5,7 +5,6 @@ import {
 } from 'lucide-react'
 import {articleGroups,citedSources,emptyChapter,type Evidence,type Message,type Report,type ReportSection,type ResearchTrace,type SearchLog} from '../contracts.ts'
 import {excerpt} from './excerpt.ts'
-import { Coast } from './Illustration.tsx'
 import { actionNames, Modal, RoleIcon, roles, when } from './Shared.tsx'
 
 interface References {
@@ -39,8 +38,8 @@ function SourceModal({ report, selected, close,context='' }: {
   return <Modal title={item.title} close={close} variant="source">
     <p className="source-passage">{passage||'未取得原文内容。'}</p>
     <div className="source-footer">
-      <small>{item.source.split(' · 搜索正文')[0]} · {when(item.publishedAt,'calendar').split(' · ')[0]}</small>
-      {url&&<a className="link" href={url} target="_blank" rel="noreferrer">查看原文 <ArrowUpRight size={16}/></a>}
+      <small>{host(item)}，{when(item.publishedAt,'calendar').split(' · ')[0]}</small>
+      {url&&<a className="link" href={url} target="_blank" rel="noreferrer">查看原文</a>}
     </div>
   </Modal>
 }
@@ -262,38 +261,81 @@ function Question({report,index:initial,close,canSearch}:References&{report:Repo
   </Modal>
 }
 
-function ResearchStory({report,openSource,canAsk,canSearch}:References&{report:Report;canAsk?:boolean;canSearch?:boolean}){
-  const [asking,setAsking]=useState<number|null>(null)
-  const points=report.insights??[]
-  if(!points.length)return null
-  return <section className="sheet storybook">
-    <article className="story-prose">
-      {articleGroups(points).map((group,n)=><section key={group.heading} id={'chapter-'+n} className="chapter">
-        <div className="section-head">
-          <h2>{group.heading?<><span>{group.heading.slice(0,2)}</span>{group.heading.slice(3)}</>:'本期解读'}</h2>
-          {canAsk&&group.items.length>0&&<button className="link" onClick={()=>setAsking(points.indexOf(group.items[0]))}><MessageCircleMore size={15}/>追问</button>}
-        </div>
-        {!group.items.length&&<p className="muted">{emptyChapter}</p>}
-        {group.items.map((p,i)=><React.Fragment key={i}>
-        {p.title&&<h3>{p.title}</h3>}
-        <p>{[p.fact,p.reading,p.caveat].filter(Boolean).join('')}<Citations context={p.fact} ids={p.evidenceIds} report={report} openSource={openSource}/></p>
-        {p.rates&&p.rates.length>1&&<figure className="rate-figure">
-          {p.rates.map((r,j)=>{
-            const signed=p.rates!.some(x=>x.percent<0)
-            const limit=Math.max(1,...p.rates!.map(x=>Math.abs(x.percent)))
-            return <div className="rate-row" key={j}>
-              <span>{r.label}</span>
-              <div className={'change-track'+(signed?'':' unsigned')}><i className={r.percent<0?'loss':''}
-                style={{width:Math.abs(r.percent)*(signed?50:100)/limit+'%',[r.percent<0?'right':'left']:signed?'50%':0}}/></div>
-              <strong>{r.percent}%</strong><Citations ids={r.evidenceIds} report={report} openSource={openSource}/>
-            </div>
-          })}
-        </figure>}
-        </React.Fragment>)}
-      </section>)}
-    </article>
-    {asking!==null&&<Question canSearch={canSearch} report={report} openSource={openSource} index={asking} close={()=>setAsking(null)}/>}
-  </section>
+const warnPattern=/^第(\d+)段 · 建议核对原文中的 (.+)$/
+function checks(report:Report){
+  const byParagraph=new Map<number,string[]>()
+  const lead:string[]=[]
+  for(const w of report.warnings??[]){
+    const m=warnPattern.exec(w)
+    if(m){byParagraph.set(Number(m[1])-1,m[2].split('、').map(s=>s.trim()).filter(Boolean));continue}
+    const h=/^标题或导语 · 引用中未核到“(.+?)”/.exec(w)
+    if(h&&!lead.includes(h[1]))lead.push(h[1])
+  }
+  return {byParagraph,lead}
+}
+
+function marked(text:string,terms:string[]){
+  const hits=terms.map(t=>({t,at:text.indexOf(t)})).filter(x=>x.at>=0).sort((a,b)=>a.at-b.at)
+  if(!hits.length)return text
+  const parts:React.ReactNode[]=[]
+  let from=0
+  hits.forEach(({t,at},k)=>{
+    if(at<from)return
+    parts.push(text.slice(from,at),<mark key={k}>{t}</mark>)
+    from=at+t.length
+  })
+  parts.push(text.slice(from))
+  return parts
+}
+
+function host(e:Evidence){
+  try{return new URL(e.url??'').hostname.replace(/^(www|m)\./,'')}catch{return e.source.split(' · ')[0]}
+}
+const shortDay=(iso:string)=>when(iso,'calendar').split(' · ')[0].replace(/^\d{4}年/,'')
+
+function Sup({ids,report,openSource,context}:References&{ids:string[];context?:string}){
+  const list=[...new Set(ids)].map(id=>report.evidence.findIndex(e=>e.id===id)).filter(i=>i>=0)
+  if(!list.length)return null
+  return <sup className="cite">{list.map(n=><button key={n} title={report.evidence[n].title}
+    aria-label={`引用 ${n+1}，${report.evidence[n].title}`} aria-haspopup="dialog" onClick={()=>openSource(n,context)}>{n+1}</button>)}</sup>
+}
+
+function SourceNotes({ids,report,openSource,context}:References&{ids:string[];context?:string}){
+  const list=[...new Set(ids)].map(id=>report.evidence.findIndex(e=>e.id===id)).filter(i=>i>=0)
+  if(!list.length)return null
+  return <ol className="note-sources">{list.map(n=>{
+    const e=report.evidence[n]
+    return <li key={n}><button aria-haspopup="dialog" onClick={()=>openSource(n,context)}>
+      <b>{n+1}</b><span>{e.title}<small>{host(e)}，{shortDay(e.publishedAt)}</small></span></button></li>
+  })}</ol>
+}
+
+function adopted(report:Report,ids?:string[]){
+  if(!ids)return undefined
+  const names=[...new Set(ids.flatMap(id=>{
+    const role=report.messages.find(m=>m.id===id)?.role
+    return role&&role!=='search'?[roles[role].label]:[]
+  }))]
+  return names.length?'采纳'+names.join('、'):'主编独立补证'
+}
+
+function meetingLine(report:Report){
+  if(!report.meeting)return undefined
+  const asks=report.messages.filter(m=>m.stage==='discussion'&&m.action&&['ASK','CHALLENGE','INVITE'].includes(m.action)).length
+  const revisions=report.messages.filter(m=>m.action==='REVISE').length
+  return `晨会${revisions?`修订 ${revisions} 次`:'没有修订'}，${asks?`提出 ${asks} 个问题或质疑`:'没有人提出质疑'}。`
+}
+
+function Rates({rates,report,openSource}:References&{rates:NonNullable<Report['insights']>[number]['rates']}){
+  if(!rates||rates.length<2)return null
+  const signed=rates.some(x=>x.percent<0)
+  const limit=Math.max(1,...rates.map(x=>Math.abs(x.percent)))
+  return <figure className="rate-figure">{rates.map((r,j)=><div className="rate-row" key={j}>
+    <span>{r.label}</span>
+    <div className={'change-track'+(signed?'':' unsigned')}><i className={r.percent<0?'loss':''}
+      style={{width:Math.abs(r.percent)*(signed?50:100)/limit+'%',[r.percent<0?'right':'left']:signed?'50%':0}}/></div>
+    <strong>{r.percent}%</strong><Sup ids={r.evidenceIds} report={report} openSource={openSource}/>
+  </div>)}</figure>
 }
 
 export function Daily({ report, manage, goBack, backToToday, schedule, canAsk, canSearch }: {
@@ -306,68 +348,97 @@ export function Daily({ report, manage, goBack, backToToday, schedule, canAsk, c
   backToToday: () => void
 }) {
   const [discussion, setDiscussion] = useState(false)
+  const [asking,setAsking]=useState<number|null>(null)
   const [source, show] = useState<{index:number;context?:string}>()
   const setSource=(index:number,context?:string)=>show({index,context})
-  const minutes=Math.max(1,Math.round((report.brief.length+(report.insights??[]).reduce((n,p)=>n+p.title.length+p.fact.length,0))/380))
+  const points=report.insights??[]
+  const minutes=Math.max(1,Math.round((report.brief.length+points.reduce((n,p)=>n+p.title.length+p.fact.length,0))/380))
   const cited=citedSources(report)
-  const groups=articleGroups(report.insights??[])
+  const groups=articleGroups(points)
+  const {byParagraph,lead}=checks(report)
+  const meeting=meetingLine(report)
+  const [date,weekday]=when(report.date,'calendar').split(' · ')
+  const refs={report,openSource:setSource}
+  const holdings=report.holdings.map(h=>h.name+(h.symbol.startsWith('@')?'':' '+h.symbol)+(h.group==='watch'?'（关注）':'')).join('、')
   return <>
-    {goBack && <div className="return-row"><button className="link" onClick={goBack}><ArrowLeft size={16}/>返回历史日报</button>
-      <button className="link" onClick={backToToday}>最新一期<ArrowRight size={16}/></button></div>}
-    <article className="report-hero">
-      <Coast/>
-      <div className="hero-copy">
-        <div className="edition"><span>{report.mode==="demo"?"虚构样稿":"研究日报"}</span><span>{when(report.date, 'calendar')}</span></div>
-        <button className="process-open" aria-haspopup="dialog" onClick={()=>setDiscussion(true)}><MessagesSquare size={16}/>晨会群聊</button>
-        <h1>{report.headline}</h1>
-        <h2 className="summary-label">今日摘要</h2>
-        <p>{report.brief}<Citations context={report.brief} ids={report.leadEvidenceIds??[]} report={report} openSource={setSource}/></p>
-        <div className="hero-bottom">
-          <span><Clock3 size={14}/>{when(report.createdAt, 'time')} 生成</span>
+    {goBack && <div className="return-row"><button className="link" onClick={goBack}>返回往期</button>
+      <button className="link" onClick={backToToday}>最新一期</button></div>}
+    <article className="edition-sheet">
+      <div className="ed-grid">
+        <div className="ed-meta">
+          <span>{date.replace(/^\d{4}年/,'')}</span>
+          <span>{weekday} {when(report.createdAt,'time')}</span>
           <span>约 {minutes} 分钟读完</span>
           {!!cited.length&&<span>{cited.length} 份引用</span>}
-          {report.originalHeadline&&<span>编辑改题</span>}
-          {report.author==='model'&&<a href={'/api/reports/'+encodeURIComponent(report.id)+'/original'} download><FileText size={14}/>下载原稿</a>}
-          <a href={'/api/reports/' + encodeURIComponent(report.id) + '/export'} download><Download size={14}/>导出日报</a>
+          <span className="ed-actions">
+            <button className="link" aria-haspopup="dialog" onClick={()=>setDiscussion(true)}>晨会记录</button>
+            {report.author==='model'&&<a className="link" href={'/api/reports/'+encodeURIComponent(report.id)+'/original'} download>下载原稿</a>}
+            <a className="link" href={'/api/reports/'+encodeURIComponent(report.id)+'/export'} download>导出日报</a>
+          </span>
+        </div>
+        <header className="ed-lead">
+          {report.mode==='demo'&&<p className="ed-demo">虚构样稿，只演示阅读方式</p>}
+          <h1>{report.headline}</h1>
+          <p className="ed-brief">{marked(report.brief,lead)}<Sup {...refs} context={report.brief} ids={report.leadEvidenceIds??[]}/></p>
+          {groups.length>1&&<nav className="ed-toc" aria-label="本期目录">{groups.map((g,i)=>
+            <button key={g.heading} onClick={()=>document.getElementById('chapter-'+i)?.scrollIntoView({block:'start'})}>{g.heading.slice(3)}</button>)}</nav>}
+        </header>
+        <aside className="ed-note">
+          {meeting&&<p className="ed-kai">本期依据 {cited.length} 份材料。{meeting}</p>}
+          {!!lead.length&&<p className="ed-kai">待核：{lead.join('、')} 未在原文逐字匹配。</p>}
+          {report.originalHeadline&&<p className="ed-kai">标题经编辑调整，原题《{report.originalHeadline}》。</p>}
+          <SourceNotes {...refs} context={report.brief} ids={report.leadEvidenceIds??[]}/>
+        </aside>
+        {groups.map((group,n)=>{
+          const label=group.heading.slice(3)
+          return <React.Fragment key={group.heading||n}>
+            <hr/>
+            {!group.items.length&&<>
+              <div className="ed-sec" id={'chapter-'+n}>{label}</div>
+              <section className="ed-para"><p className="ed-empty">{emptyChapter}</p></section>
+              <div/>
+            </>}
+            {group.items.map((p,i)=>{
+              const index=points.indexOf(p)
+              const terms=byParagraph.get(index)??[]
+              const by=adopted(report,p.messageIds)
+              const text=[p.fact,p.reading,p.caveat].filter(Boolean).join('')
+              return <React.Fragment key={i}>
+                {i===0?<div className="ed-sec" id={'chapter-'+n}>{label}
+                  {canAsk&&<button className="link" onClick={()=>setAsking(index)}>追问</button>}</div>:<div/>}
+                <section className="ed-para">
+                  {p.title&&<h3>{p.title}</h3>}
+                  <p>{marked(text,terms)}<Sup {...refs} context={p.fact} ids={p.evidenceIds}/></p>
+                  <Rates {...refs} rates={p.rates}/>
+                </section>
+                <aside className="ed-note">
+                  {!!terms.length&&<p className="ed-kai">待核：{terms.join('、')} 未在原文逐字匹配，请点编号对照。</p>}
+                  {by&&<p className="ed-kai">{by}</p>}
+                  <SourceNotes {...refs} context={p.fact} ids={p.evidenceIds}/>
+                </aside>
+              </React.Fragment>
+            })}
+          </React.Fragment>
+        })}
+        <div className="ed-end">
+          {!!cited.length&&<details className="ed-biblio" open>
+            <summary>全部引用材料<small>{cited.length} 份，按编号</small></summary>
+            <ol>{cited.map(e=>{
+              const index=report.evidence.indexOf(e)
+              const context=points.find(p=>p.evidenceIds.includes(e.id))?.fact??report.brief
+              return <li key={e.id}><button aria-haspopup="dialog" onClick={()=>setSource(index,context)}>
+                <b>{index+1}</b><span>{e.title}<small>{host(e)}，{shortDay(e.publishedAt)}</small></span></button></li>
+            })}</ol>
+          </details>}
+          <div className="ed-foot">
+            <span>组合：{holdings||'暂无公司'}{report.mode==='demo'&&'。离线样稿未对这些公司开展真实研究'}</span>
+            <span><button className="link" onClick={manage}>管理公司</button>
+              {schedule&&<button className="link" onClick={manage}>{schedule.enabled?`每天 ${schedule.time} 生成`:'设置日报时间'}</button>}</span>
+          </div>
         </div>
       </div>
     </article>
-    <div className="reading-grid">
-      <div className="reading-main">
-        <ResearchStory canSearch={canSearch} canAsk={canAsk} report={report} openSource={setSource} />
-      </div>
-      <aside className="reading-aside">
-        {!!groups[0].heading&&<nav className="sheet contents" aria-label="本期目录">
-          <h2><List size={18}/>本期目录</h2>
-          {groups.map((g,i)=><button key={g.heading} onClick={()=>document.getElementById('chapter-'+i)?.scrollIntoView({block:'start'})}>
-            <small>{g.heading.slice(0,2)}</small>{g.heading.slice(3)}<ArrowRight size={14}/>
-          </button>)}
-        </nav>}
-        <details className="sheet bibliography">
-          <summary><FileSearch size={18}/>消息来源与引用 <small>{cited.length} 份</small><ChevronDown size={17}/></summary>
-          {cited.map(e=>{
-            const index=report.evidence.indexOf(e)
-            const context=report.insights?.find(p=>p.evidenceIds.includes(e.id))?.fact??report.brief
-            return <button className="ev-line" key={e.id} onClick={()=>setSource(index,context)}>
-              <span className="index">[{index+1}]</span>
-              <span><strong>{e.title}</strong><small>{e.source}　{when(e.publishedAt,'calendar')}</small></span>
-              <ArrowRight size={15}/>
-            </button>
-          })}
-        </details>
-        <section className="sheet shortcuts">
-          <div className="section-head"><h2><Settings2 size={18}/>本期组合</h2><button className="link" onClick={manage}>我的公司 <ArrowRight size={14}/></button></div>
-          {report.mode==='demo'&&<p>离线样稿仅说明阅读方式，未对以下公司开展真实研究。</p>}
-          <div className="portfolio-list">{report.holdings.map(h=>{
-            return <div key={h.symbol}>
-              <strong>{h.name}</strong>
-              {!h.symbol.startsWith('@')&&<small>{h.symbol}</small>}
-              <span className={h.group==='watch'?'watch':''}>{h.group==='watch'?'关注':'持有'}</span></div>
-          })}</div>
-          {schedule&&<button className="scheduleJump" onClick={manage}><CalendarClock size={16}/>{schedule.enabled?'每天 '+schedule.time+' 生成':'设置日报时间'}<ArrowRight size={14}/></button>}
-        </section>
-      </aside>
-    </div>
+    {asking!==null&&<Question canSearch={canSearch} report={report} openSource={setSource} index={asking} close={()=>setAsking(null)}/>}
     {discussion&&<ResearchProcess report={report} close={()=>setDiscussion(false)}/>}
     {source&&<SourceModal report={report} selected={source.index} context={source.context} close={()=>show(undefined)}/>}
   </>
