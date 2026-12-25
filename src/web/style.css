@@ -132,25 +132,31 @@ sup.cite button:hover { text-decoration:underline }
 .citations button:hover { text-decoration:underline }
 .index { color:var(--cin); font-size:12px; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap }
 .perspective .full-text { border-left:2px solid var(--line); padding-left:14px; font-size:15px; margin-top:12px }
-.holdings li div span { color:var(--muted); font-size:12.5px; font-family:ui-monospace,Menlo,monospace }
-
-/* Holdings and history */
-.page-title { margin:8px 0 25px }
+/* 我的公司：工具页，墨色与细线，不用批注语气 */
+.page-title { margin:8px 0 22px }
 .page-title h1 { font-size:26px; line-height:1.5; font-weight:600 }
-.page-title p { color:var(--muted); margin-top:5px; font-size:14px }
-.holdings ul { margin-top:12px }
-.holdings li { display:flex; gap:13px; padding:15px 0; align-items:center; border-bottom:1px solid var(--soft) }
-.holdings li:last-child { padding-bottom:0; border:0 }
-.holdings li div { flex:1; display:flex; align-items:baseline; gap:14px; flex-wrap:wrap }
-.holdings button { height:34px; font-size:13px }
-.schedule-form p { font-size:14px; color:var(--muted); margin-top:16px }
+.page-title p { color:var(--muted); margin-top:4px; font-size:14px }
+.settings h2 { font-size:16px }
+.settings input { font:inherit; color:var(--text); background:var(--paper); border:1px solid #cfd2cd; border-radius:3px }
+.settings input:focus { border-color:var(--text); outline:none }
+.buckets { display:grid; grid-template-columns:1fr 1fr; gap:0 32px; margin-top:28px; border-top:1px solid var(--line) }
+.bucket h2 { display:flex; align-items:baseline; gap:10px; padding:18px 0 4px }
+.bucket h2 small { font-weight:400; font-size:13px }
+.bucket li { display:flex; gap:14px; padding:12px 0; align-items:baseline; border-bottom:1px solid var(--line) }
+.bucket li div { flex:1; min-width:0; display:flex; align-items:baseline; gap:10px; flex-wrap:wrap }
+.bucket li strong { font-weight:500; overflow-wrap:anywhere }
+.bucket li span { color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums }
+.bucket .link { font-weight:400 }
+.bucket .link.quiet { color:var(--muted) }
+.bucket p { font-size:14px; padding:12px 0 }
+.schedule-form p { font-size:14px; color:var(--muted); margin-top:12px; line-height:1.7 }
 .schedule-form .note { font-size:12.5px; margin-top:8px }
-.schedule-form label { display:block; margin:24px 0 9px; font-size:14px }
-.schedule-form input { width:100%; background:#fcfdfb; border:1px solid #ccd9d1; padding:8px 10px; border-radius:8px; font-size:16px }
-.schedule-form .primary { margin-top:20px; width:100% }
-.switch { display:flex; align-items:center; padding:3px; border-radius:24px; width:38px; background:#aebdb8 }
-.switch span { width:16px; height:16px; border-radius:50%; background:white; transition:transform .2s }
-.switch[aria-checked=true] { background:var(--teal) }
+.schedule-form label { display:block; margin:22px 0 8px; font-size:14px }
+.schedule-form input { width:100%; padding:8px 10px; font-size:16px; font-variant-numeric:tabular-nums }
+.schedule-form .primary { margin-top:18px }
+.switch { display:flex; align-items:center; padding:3px; border-radius:24px; width:38px; background:#c4c7c2 }
+.switch span { width:16px; height:16px; border-radius:50%; background:#fff; transition:transform .2s }
+.switch[aria-checked=true] { background:var(--text) }
 .switch[aria-checked=true] span { transform:translateX(16px) }
 .archive { padding:6px 32px }
 .archive li+li { border-top:1px solid var(--line) }
@@ -239,9 +245,7 @@ dialog::backdrop { background:rgb(29 31 30/.34) }
   .footer { flex-wrap:wrap; gap:8px; margin-block:25px; font-size:12px }
   .footer .link { font-size:12px }
   .page-title h1 { font-size:25px }
-  .holdings li div { flex-direction:column; gap:0 }
-  .holdings li { gap:9px }
-  .holdings li strong { font-size:14px }
+  .buckets { grid-template-columns:1fr }
   .archive { padding:2px 18px }
   .archive-item { grid-template-columns:1fr auto; gap:4px 12px; padding:16px 0 }
   .archive-date { flex-direction:row; gap:8px }
