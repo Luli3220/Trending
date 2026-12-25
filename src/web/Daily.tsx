@@ -1,7 +1,6 @@
 import React, { useState } from 'react'
 import {
-  ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, ChevronDown, Clock3, Download, FileText,
-  CalendarClock, Settings2, FileSearch, MessageCircleMore, MessagesSquare, List, Search, Check,
+  ChevronDown, LoaderCircle,
 } from 'lucide-react'
 import {articleGroups,citedSources,emptyChapter,type Evidence,type Message,type Report,type ReportSection,type ResearchTrace,type SearchLog} from '../contracts.ts'
 import {excerpt} from './excerpt.ts'
@@ -216,11 +215,12 @@ function Question({report,index:initial,close,canSearch}:References&{report:Repo
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
   const context=answer?.extra?.length?{...report,evidence:report.evidence.concat(answer.extra)}:report
-  return <Modal title="追问本期分析师" close={close} drawer>
-    <select aria-label="选择要追问的段落" className="pick-passage" value={index} disabled={busy} onChange={e=>{setIndex(Number(e.target.value));setAnswer(undefined);setError('')}}>
-      {report.insights!.map((p,i)=><option key={i} value={i}>{p.fact.slice(0,25)}{p.fact.length>25?'…':''}</option>)}
-    </select>
-    <p className="question-topic">{point.fact}</p>
+  return <Modal title="追问" close={close} drawer>
+    <label className="question-pick">追问哪一段
+      <select className="pick-passage" value={index} disabled={busy} onChange={e=>{setIndex(Number(e.target.value));setAnswer(undefined);setError('')}}>
+        {report.insights!.map((p,i)=><option key={i} value={i}>{p.title||p.fact.slice(0,25)+(p.fact.length>25?'…':'')}</option>)}
+      </select></label>
+    <blockquote className="question-topic">{point.fact}</blockquote>
     <form className="question" onSubmit={async event=>{
       event.preventDefault()
       if(busy)return
@@ -233,17 +233,19 @@ function Question({report,index:initial,close,canSearch}:References&{report:Repo
         setAnswer(data.answer);setTokens(data.usage.input+data.usage.output)
       }catch(e){setError((e as Error).message)}finally{setBusy(false)}
     }}>
-      <div className="question-roles">{report.sections.map(s=><button className="secondary" key={s.role} disabled={busy} aria-pressed={s.role===role}
+      <div className="question-roles segmented" role="group" aria-label="请哪位专家回答">{report.sections.map(s=><button key={s.role} disabled={busy} aria-pressed={s.role===role}
         type="button" onClick={()=>{setRole(s.role);setAnswer(undefined)}}>{roles[s.role].label}</button>)}</div>
-      <label>想让分析师核对什么？<textarea rows={4} value={question} disabled={busy} onChange={e=>{setQuestion(e.target.value);setAnswer(undefined)}}/></label>
-      {canSearch&&<label><input type="checkbox" checked={web} disabled={busy} onChange={e=>setWeb(e.target.checked)}/> 允许这位分析师联网补查</label>}
-      <small>{web?'模型可生成公开检索词并查看新材料，请勿输入隐私信息。':'本次只读归档材料。'}问题和相关材料会发给模型，可能产生费用，回答不改写日报。</small>
-      <button className="primary" disabled={busy||!question.trim()}>{busy?'正在核对…':'提交追问'}<ArrowRight size={15}/></button>
+      <label>想核对什么<textarea rows={4} value={question} disabled={busy} onChange={e=>{setQuestion(e.target.value);setAnswer(undefined)}}/></label>
+      {canSearch&&<label className="question-web"><input type="checkbox" checked={web} disabled={busy} onChange={e=>setWeb(e.target.checked)}/>允许联网补查</label>}
+      <small>{web?'专家会自拟检索词查看新材料，请勿输入隐私信息。':'只读本期已归档的材料。'}问题和材料会发给模型，可能产生费用；回答不改写日报。</small>
+      <button className="primary" disabled={busy||!question.trim()}>{busy?<><LoaderCircle className="spin" size={15}/>核对中</>:'提交追问'}</button>
     </form>
-    {error&&<p role="alert">{error}</p>}
-    {answer&&<article className="question-result"><h3>{answer.summary}</h3><p>{additionalText(answer)}</p>
-      {answer.search?.map((x,i)=><p key={i}><small>{x.query} · {x.status}</small></p>)}
-      {answer.warnings?.map((w,i)=><small key={i}>{w}</small>)}
+    {error&&<p className="question-error" role="alert">{error}</p>}
+    {answer&&<article className="question-result">
+      <p className="ed-kai">{roles[role].label}答</p>
+      <h3>{answer.summary}</h3><p>{additionalText(answer)}</p>
+      {!!answer.search?.length&&<ul className="question-search">{answer.search.map((x,i)=><li key={i}>{x.query}，{x.status}</li>)}</ul>}
+      {answer.warnings?.map((w,i)=><p className="ed-kai" key={i}>{w}</p>)}
       <div className="section-tools"><Citations report={context} openSource={setRef} ids={answer.evidenceIds}/><small>{tokens} tokens</small></div></article>}
     {ref!==null&&<SourceModal report={context} selected={ref} close={()=>setRef(null)}/>}
   </Modal>

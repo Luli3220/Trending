@@ -1,6 +1,5 @@
 .topbar-inner{gap:clamp(22px,4vw,48px)}
 .topbar nav{gap:clamp(14px,2vw,26px)}
-.pick-passage{width:100%;font:inherit;padding:8px 12px;border-radius:8px;border:1px solid var(--line);background:white;color:var(--dark);margin-bottom:10px}
 
 /* 对照数据：只用墨色和灰色，负值用灰，不占用朱色 */
 .rate-figure{margin:-14px 0 34px;padding:14px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);display:grid;gap:10px;max-width:36em}
@@ -14,15 +13,23 @@
 .change-track i.loss{background:#9a9e9a}
 @media(max-width:500px){.rate-row{gap:6px;font-size:12px}}
 
-.question-topic{padding:14px 17px;margin-bottom:20px;background:var(--pale);border-left:3px solid var(--teal);font-weight:600}
+/* 追问：被问的段落是一段引文，回答是一条批注 */
+.question-pick{display:grid;gap:6px;font-size:13px;color:var(--muted);margin-bottom:14px}
+.pick-passage{width:100%;font:inherit;font-size:14px;padding:8px 10px;border-radius:3px;border:1px solid #cfd2cd;background:var(--paper);color:var(--text)}
+.question-topic{margin:0 0 22px;padding:2px 0 2px 14px;border-left:2px solid var(--cin);font:16px/1.9 var(--serif);color:var(--body)}
 .question{display:grid;gap:16px}
-.question-roles{display:flex;gap:7px;flex-wrap:wrap}
-.question-roles button[aria-pressed=true]{background:var(--teal);color:white}
-.question textarea{font:inherit;color:var(--text);padding:12px;margin-top:8px;resize:vertical;display:block;width:100%;border-radius:8px;border:1px solid #bacdc5}
+.question label{display:grid;gap:6px;font-size:13px;color:var(--muted)}
+.question-roles{flex-wrap:wrap}
+.question textarea{font-family:inherit;font-size:15px;line-height:1.7;color:var(--text);padding:10px 12px;resize:vertical;display:block;width:100%;border-radius:3px;border:1px solid #cfd2cd;background:var(--paper)}
+.question textarea:focus{border-color:var(--text);outline:none}
+.question .question-web{display:flex;align-items:center;gap:8px;color:var(--body);font-size:14px}
 .question small{line-height:1.7}
-.question-result{border-top:1px solid var(--line);margin-top:22px;padding-top:20px}
-.question-result p{margin-top:12px;white-space:pre-line}
-.question+p{color:#88552f;margin-top:14px}
+.question .primary{justify-self:start}
+.question-error{color:var(--cin);font-size:14px;margin-top:14px}
+.question-result{border-top:1px solid var(--line);margin-top:24px;padding:18px 0 0 14px;border-left:2px solid var(--cin-soft)}
+.question-result h3{font-size:17px;line-height:1.6;margin-top:2px}
+.question-result>p:not(.ed-kai){font:15.5px/1.9 var(--serif);color:var(--body);margin-top:10px;white-space:pre-line}
+.question-search{margin-top:10px;font-size:12.5px;color:var(--muted)}
 .search-audit{border-top:1px solid var(--line);padding:10px 0;overflow-wrap:anywhere}
 .search-audit p{line-height:1.6;font-size:13px;margin-block:6px}
 .search-audit .citations{margin-top:10px}
