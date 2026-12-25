@@ -23,11 +23,15 @@
 .question-result{border-top:1px solid var(--line);margin-top:22px;padding-top:20px}
 .question-result p{margin-top:12px;white-space:pre-line}
 .question+p{color:#88552f;margin-top:14px}
-.search-audit{margin-top:15px;border-top:1px solid var(--line);padding:12px 0;overflow-wrap:anywhere}
+.search-audit{border-top:1px solid var(--line);padding:10px 0;overflow-wrap:anywhere}
 .search-audit p{line-height:1.6;font-size:13px;margin-block:6px}
 .search-audit .citations{margin-top:10px}
-.search-audit summary:hover{color:var(--teal)}
-.business{--role-bg:#fbefdc;--role-ink:#95581e}
+.search-audit summary{display:grid;gap:2px}
+.search-audit summary strong{font-size:13px}
+.audit-who{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
+.audit-who small{font-size:12px}
+.search-audit summary p{color:var(--body);margin:0}
+.search-audit summary:hover p{text-decoration:underline;text-decoration-color:var(--line)}
 
 .company-form{display:grid;gap:17px}
 .company-fields{display:grid;grid-template-columns:1.3fr 1fr auto;gap:12px;align-items:end}
@@ -46,7 +50,8 @@
 
 :is(.routing,.revision) summary::before{content:'＋';margin-right:5px}
 :is(.routing,.revision)[open] summary::before{content:'−'}
-.revision,.routing{background:#f6f8f5;border-radius:8px;padding:13px 15px;margin:14px 0}
+.revision,.routing{background:var(--soft);border-radius:3px;padding:12px 14px;margin:14px 0;font-size:13px}
+.routing summary,.revision summary{color:var(--muted)}
 .revision strong,.message-title{display:block;margin-top:10px;font-size:14px;overflow-wrap:anywhere}
 .routing p{font-size:13px;margin:9px 0 0}
 @media(max-width:700px){
@@ -56,8 +61,9 @@
   .role-mark{flex-shrink:0}
 }
 
-.ev-line{grid-template-columns:46px minmax(0,1fr) 17px}
 .ev-line>span:nth-child(2){min-width:0;overflow-wrap:anywhere}
+.ev-line small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.ev-line:hover span:nth-child(2){text-decoration:underline;text-decoration-color:var(--line)}
 .meeting-modal .perspectives{padding:0;border:0}
 .process-tabs .segmented{width:100%;justify-content:space-between}
 .process-tabs button{flex:1;white-space:nowrap;text-align:center;padding:8px 5px}
@@ -84,29 +90,35 @@
 .meeting-modal .section-tools{flex-wrap:wrap}
 .meeting-modal .message-controls button{padding:4px 0}
 .meeting-modal .citations{max-width:100%}
-.meeting-transcript{margin:12px 0 20px}
-.meeting-transcript h3{display:flex;gap:9px;align-items:center;font-size:17px;color:var(--text);margin:0 0 19px}
-.meeting-transcript .message{gap:12px;margin-bottom:19px}
-.meeting-transcript .role-mark{width:38px;height:38px;border-radius:12px}
-.meeting-transcript .speaker{margin:0 0 5px}
-.meeting-transcript .speaker strong{font-weight:500;font-size:15px}
-.meeting-transcript .fundamental{--role-ink:#316fbd;--role-bg:#e7f0fc}
-.meeting-transcript .macro{--role-ink:#0a8269;--role-bg:#dff4eb}
-.meeting-transcript .bubble{background:#f3f5f3;color:#283632;font-size:15.5px;line-height:1.82;border-radius:4px 15px 15px 15px;padding:11px 16px}
-.meeting-transcript .bubble p{margin-top:.5em;color:inherit}
-.meeting-transcript .bubble .citations button{background:white}
-.meeting-transcript .bubble .citations button:hover{background:var(--teal)}
-.mention{color:var(--role-ink);font-weight:500}
-.message-controls{display:flex;align-items:center;gap:14px;margin-top:5px}
-.message-controls small,.message-controls .link{font-size:12px;color:var(--muted)}
-.message-controls .link:hover{color:var(--teal)}
-.revision-tag{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:20px;background:#dcf4e8;color:#096849;font-size:12px}
-.research-action{margin:13px 0 19px}
-.research-action summary{display:flex;align-items:center;gap:9px;line-height:1.7;font-size:14px;color:var(--muted);overflow-wrap:anywhere}
-.research-action summary:hover,.materials summary:hover{color:var(--teal)}
-.research-action>div{margin:10px 0 10px 21px;padding-left:14px;border-left:2px solid var(--line);font-size:14px}
-.research-action .citations{margin-top:6px}
-.materials summary{font-size:14px;color:var(--teal)}
+/* 晨会记录：每条发言是一条批注，提问和质疑用朱色 */
+.process-summary{font:15px/1.8 var(--kai);color:var(--cin);margin:4px 0 18px}
+.process-pending{border-left:2px solid var(--cin);padding-left:12px;margin:0 0 18px}
+.process-pending p{color:var(--cin);font-size:13px;margin:0 0 4px}
+.process-stop{font-size:13px;color:var(--muted);margin:18px 0 0}
+.meeting-transcript{margin:8px 0 0}
+.remark{border-left:2px solid var(--line);padding:2px 0 2px 16px;margin:0 0 22px}
+.remark.asks{border-left-color:var(--cin)}
+.remark header{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;font-size:13px;color:var(--muted);margin-bottom:5px}
+.remark header strong{color:var(--text);font-size:14px}
+.remark header em{font-style:normal}
+.remark.asks header em{color:var(--cin)}
+.remark-summary{font:16px/1.85 var(--serif);color:var(--body);white-space:pre-line}
+.remark-request{font:14px/1.7 var(--kai);color:var(--cin);margin-top:6px}
+.remark-full{font:15px/1.9 var(--serif);color:var(--body);white-space:pre-line;margin-top:10px}
+.remark-diff{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:10px 0 0;font-size:13px}
+.remark-diff dt{color:var(--muted);margin-bottom:2px}
+.remark-diff dd{margin:0;font-weight:600;line-height:1.55}
+.remark-diff div+div dd{color:var(--cin)}
+.remark .citations{margin-top:8px}
+.remark>.link{margin-top:8px;font-weight:400;color:var(--muted)}
+.research-action{margin:-8px 0 22px 18px}
+.research-action summary{display:flex;align-items:center;gap:6px;line-height:1.7;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.research-action summary:hover,.materials summary:hover{color:var(--text)}
+.research-action>div{margin:8px 0;padding-left:12px;border-left:1px solid var(--line);font-size:13px}
+.research-action>div p{color:var(--body)}
+.research-action .citations{margin-top:4px}
+.materials summary{font-size:14px;font-weight:600;padding:4px 0 8px}
+.editor-headline{font-size:19px;line-height:1.5;margin:4px 0 6px}
 @media(max-width:650px){
   .meeting-modal,.source-modal{width:calc(100vw - 22px);max-height:92dvh}
   .meeting-modal .dialog-head,.source-modal .dialog-head{padding:14px 16px 10px}
@@ -114,9 +126,7 @@
   .meeting-modal .dialog-body{padding-bottom:22px}
   .meeting-modal .chat-filter{top:-10px}
   .meeting-modal .process-tabs button{font-size:12px;padding:8px 3px}
-  .meeting-transcript .message{gap:8px}
-  .meeting-transcript .role-mark{width:30px;height:30px;border-radius:9px}
-  .meeting-transcript .bubble{padding:10px 12px;font-size:14px}
+  .remark-diff{grid-template-columns:1fr}
   .research-action summary{font-size:13px}
   .source-modal .dialog-head h2{font-size:16px}
   .source-footer small{font-size:12px}

@@ -20,10 +20,9 @@ function additionalText(item: { summary: string; full: string }) {
 function Citations({ ids, report, openSource, context }: References & { ids: string[];context?:string }) {
   const list = [...new Set(ids)].map(id => report.evidence.findIndex(e => e.id === id)).filter(i => i >= 0)
   if (!list.length) return null
-  return <span className="citations">
-    <span>引用</span>
+  return <span className="citations"><span>依据</span>
     {list.map(n =>
-      <button key={n} title={report.evidence[n].title} aria-label={`引用 ${n + 1}，${report.evidence[n].title}`} aria-haspopup="dialog" onClick={() => openSource(n,context)}>[{n + 1}]</button>)}
+      <button key={n} title={report.evidence[n].title} aria-label={`引用 ${n + 1}，${report.evidence[n].title}`} aria-haspopup="dialog" onClick={() => openSource(n,context)}>{n + 1}</button>)}
   </span>
 }
 
@@ -44,33 +43,27 @@ function SourceModal({ report, selected, close,context='' }: {
   </Modal>
 }
 
-function ChatBubble({ msg, report, openSource }: References & { msg: Message }) {
+const asks=(action?:Message['action'])=>action==='ASK'||action==='CHALLENGE'||action==='INVITE'
+
+function Remark({ msg, report, openSource }: References & { msg: Message }) {
   const [open,setOpen]=useState(false)
-  const speaker=roles[msg.role].label+(msg.role==='search'?'':'专家')
   const reply=report.messages.find(m=>msg.triggerIds?.includes(m.id)&&m.role!==msg.role)
   const to=msg.target??reply?.role
   const detail=additionalText(msg)
-  const short=!!detail&&detail.length<145&&!detail.includes(msg.summary)
-  const revision=msg.action==='REVISE'
-  const hasMore=detail&&!short||msg.evidenceIds.length>0
-  return <article className={'message '+msg.role}>
-    <RoleIcon role={msg.role}/>
-    <div className="message-text">
-      <div className="speaker"><strong>{speaker}</strong></div>
-      <div className="bubble">
-        {to&&!/^[@＠]/.test(msg.summary)&&<span className={'mention '+to}>@{roles[to].label}{to==='search'?'':'专家'} </span>}
-        {msg.summary}{short&&<> {detail}</>}
-        {msg.request&&<p>{msg.request}</p>}
-        {open&&detail&&!short&&<span className="full-text">{detail}</span>}
-        {open&&<Citations context={msg.full} ids={msg.evidenceIds} report={report} openSource={openSource}/>}
-      </div>
-      <div className="message-controls">
-        {revision?<span className="revision-tag"><Check size={13}/>修订独立研究报告</span>:msg.action&&<small>{actionNames[msg.action]}</small>}
-        {hasMore&&<button className="link" onClick={()=>setOpen(!open)} aria-expanded={open}>
-          {open?'收起':detail&&!short?'完整发言':'查看依据'}<ChevronDown size={13} className={open?'rotate':''}/>
-        </button>}
-      </div>
-    </div>
+  const original=msg.action==='REVISE'?report.originals?.find(s=>s.role===msg.role):undefined
+  const tag=msg.action?actionNames[msg.action]:msg.stage==='independent'?'独立原稿':undefined
+  return <article className={'remark'+(asks(msg.action)?' asks':'')}>
+    <header><strong>{roles[msg.role].label}</strong>
+      {to&&to!==msg.role&&<span>{asks(msg.action)?'问':'回复'}{roles[to].label}</span>}
+      {tag&&<em>{tag}</em>}</header>
+    <p className="remark-summary">{msg.summary}</p>
+    {msg.request&&<p className="remark-request">{msg.request}</p>}
+    {open&&<>
+      {original&&msg.title&&<dl className="remark-diff"><div><dt>原稿</dt><dd>{original.title}</dd></div><div><dt>改稿</dt><dd>{msg.title}</dd></div></dl>}
+      {detail&&<p className="remark-full">{detail}</p>}
+      <Citations context={msg.full} ids={msg.evidenceIds} report={report} openSource={openSource}/>
+    </>}
+    {(!!detail||msg.evidenceIds.length>0)&&<button className="link" onClick={()=>setOpen(!open)} aria-expanded={open}>{open?'收起':'展开全文与依据'}</button>}
   </article>
 }
 
@@ -90,75 +83,78 @@ function meetingEntries(report:ResearchTrace){
   return entries
 }
 
+const stages={independent:'独立研究',discussion:'晨会',editor:'编稿',question:'追问'}
+
 function Meeting({report,openSource,status}:References&{status?:string}){
   const events=meetingEntries(report)
   return <section className="meeting-transcript">
-    <h3><MessagesSquare size={19}/>第二阶段 · 研究晨会</h3>
     {events.map(entry=>{
-      if('message' in entry)return <ChatBubble key={entry.message.id} msg={entry.message} report={report} openSource={openSource}/>
+      if('message' in entry)return <Remark key={entry.message.id} msg={entry.message} report={report} openSource={openSource}/>
       const [first]=entry.logs
-      const contributors=new Set(entry.logs.map(l=>l.role))
-      const label=contributors.size>1?contributors.size+' 位专家交叉检索 · '+entry.logs.length+' 项记录':
-        roles[first.role].label+'专家 · '+first.purpose+(entry.logs.length>1?' 等 '+entry.logs.length+' 项补查':'')
+      const people=new Set(entry.logs.map(l=>l.role))
+      const label=people.size>1?`${people.size} 位专家补查 ${entry.logs.length} 次`:
+        `${roles[first.role].label}补查：${first.purpose}${entry.logs.length>1?`，共 ${entry.logs.length} 次`:''}`
       return <details className="research-action" key={'t'+first.sequence}>
-        <summary><Search size={14}/><span>{label}</span><ChevronDown size={14}/></summary>
+        <summary><span>{label}</span><ChevronDown size={14}/></summary>
         {entry.logs.map(log=><div key={log.sequence}>
-          <p><strong>{roles[log.role].label}</strong> · {log.purpose}</p><small>{log.query}　{log.status}</small>
+          <p><strong>{roles[log.role].label}</strong>　{log.purpose}</p><small>{log.query}{log.query&&'，'}{log.status}</small>
           <Citations report={report} ids={log.ids} openSource={openSource} context={log.query}/>
         </div>)}
       </details>
     })}
-    {!events.length&&<p className="muted">{status?'还没有公开发言，可先查看已提交的专家报告和搜索记录。':'本期没有新的讨论。'}</p>}
+    {!events.length&&<p className="muted">{status?'还没有公开发言，可先看专家原稿和检索记录。':'本期晨会没有公开发言。'}</p>}
   </section>
 }
 
 export function ResearchProcess({report,close,status}:{report:ResearchTrace;close:()=>void;status?:string}){
-  const [tab,setTab]=useState<'讨论'|'专家报告'|'搜索记录'|'主编'>('讨论')
+  const [tab,setTab]=useState<'晨会'|'专家原稿'|'检索'|'主编'>('晨会')
   const [source,show]=useState<{index:number;context?:string}>()
   const openSource=(index:number,context?:string)=>show({index,context})
   const logs=report.researchLog??[]
   const published='headline' in report?report as Report:undefined
-  return <Modal title="日报生成过程" close={close} variant="meeting">
+  const line=meetingLine(report)
+  return <Modal title="晨会记录" close={close} variant="meeting">
     <div className="chat-filter process-tabs">
       <div className="segmented">
-        {(['讨论','专家报告','搜索记录','主编'] as const).map(t=><button key={t} aria-pressed={tab===t} onClick={e=>{
+        {(['晨会','专家原稿','检索','主编'] as const).map(t=><button key={t} aria-pressed={tab===t} onClick={e=>{
           setTab(t)
           e.currentTarget.closest('.dialog-body')?.scrollTo(0,0)
-        }}>{t==='讨论'?'晨会群聊':t}</button>)}
+        }}>{t}</button>)}
       </div>
     </div>
     {status&&<p className="notice" role="status">{status}</p>}
-    {published?.mode==='demo'&&<p className="demo-caption">虚构案例 · 离线演示</p>}
-    {tab==='讨论'&&<>
+    {published?.mode==='demo'&&<p className="demo-caption">虚构案例，离线演示</p>}
+    {tab==='晨会'&&<>
+      {line&&<p className="process-summary">{line}</p>}
+      {!!report.meeting?.pending.length&&<div className="process-pending">
+        {report.meeting.pending.map(id=><p key={id}>待核实：{report.messages.find(m=>m.id===id)?.summary}</p>)}</div>}
       <Meeting report={report} openSource={openSource} status={status}/>
+      {report.meeting&&<p className="process-stop">结束原因：{report.meeting.stop}</p>}
       {report.meeting&&<details className="routing">
-        <summary>调度记录 · {report.meeting.strategy==='dynamic'?'动态调度':'固定轮询'}</summary>
-        {report.meeting.decisions.map((d,i)=><p key={i}>{d.triggerIds.map(id=>report.messages.find(m=>m.id===id)?.summary).join('、')||'阅读原稿'} → {roles[d.role].label} · {d.outcome}</p>)}
-        {report.meeting.pending.map(id=><p key={id}>待核实 · {report.messages.find(m=>m.id===id)?.summary}</p>)}
+        <summary>调度记录，{report.meeting.strategy==='dynamic'?'动态调度':'固定轮询'}</summary>
+        {report.meeting.decisions.map((d,i)=><p key={i}>{d.triggerIds.map(id=>report.messages.find(m=>m.id===id)?.summary).join('、')||'阅读原稿'}，交给{roles[d.role].label}：{d.outcome}</p>)}
       </details>}
-      {report.meeting&&<div className="chat-end">{report.meeting.stop}</div>}
     </>}
-    {tab==='专家报告'&&<>
+    {tab==='专家原稿'&&<>
       {report.sections.length?<Perspectives report={report} openSource={openSource}/>:<p className="muted">暂未提交独立报告。</p>}
-      {!report.originals&&report.messages.filter(m=>m.stage==='independent').map(m=><ChatBubble key={m.id} msg={m} report={report} openSource={openSource}/>)}
+      {!report.originals&&report.messages.filter(m=>m.stage==='independent').map(m=><Remark key={m.id} msg={m} report={report} openSource={openSource}/>)}
     </>}
-    {tab==='搜索记录'&&<>
-      <details className="materials"><summary>全部研究材料 · {report.evidence.length} 份</summary>
+    {tab==='检索'&&<>
+      <details className="materials"><summary>全部研究材料，{report.evidence.length} 份</summary>
         {report.evidence.map((e,i)=><button className="ev-line" key={e.id} onClick={()=>openSource(i)}>
-          <span className="index">[{i+1}]</span><span>{e.title}</span><ArrowRight size={14}/>
+          <span className="index">{i+1}</span><span>{e.title}<small>{host(e)}，{shortDay(e.publishedAt)}</small></span>
         </button>)}
       </details>
-      {!logs.length&&<p className="muted">暂无搜索记录。</p>}
+      {!logs.length&&<p className="muted">暂无检索记录。</p>}
       {logs.map((log,i)=><details className="search-audit" key={i}>
-        <summary><strong>{roles[log.role].label}</strong> {log.stage&&<small> · {{independent:'独立研究',discussion:'晨会',editor:'编稿',question:'追问'}[log.stage]}</small>}
-          <p>{log.query||log.purpose||'工具调用'}</p><small>{log.status} · 展开详情</small></summary>
+        <summary><span className="audit-who"><strong>{roles[log.role].label}</strong>{log.stage&&<small>{stages[log.stage]}</small>}<small>{log.status}</small></span>
+          <p>{log.query||log.purpose||'工具调用'}</p></summary>
         {log.query&&<p>{log.purpose}</p>}
         <Citations ids={log.ids} report={report} openSource={openSource}/>
       </details>)}
     </>}
     {tab==='主编'&&<>
-      <h3 className="stage-label">选题与成稿</h3>
-      {published?<><h3>{published.headline}</h3>
+      {published?<><h3 className="editor-headline">{published.headline}</h3>
         {published.insights?.map((p,i)=><details key={i} className="search-audit">
           <summary>{p.title||p.fact.slice(0,38)+'…'}</summary>
           <p>{p.fact}</p>
@@ -166,7 +162,7 @@ export function ResearchProcess({report,close,status}:{report:ResearchTrace;clos
           {report.messages.filter(m=>p.messageIds?.includes(m.id)).map(m=><p key={m.id}><strong>{roles[m.role].label}</strong>　{m.summary}</p>)}
         </details>)}
       </>:<p className="muted">主编交稿后，这里会显示每段采用的发言和来源。</p>}
-      {!!report.warnings.length&&<details className="routing"><summary>复核记录 · {report.warnings.length}</summary>
+      {!!report.warnings.length&&<details className="routing"><summary>复核记录（{report.warnings.length}）</summary>
         {report.warnings.map((w,i)=><p key={i}>{w}</p>)}</details>}
       {published?.mode==='live'&&published.usage&&<details className="routing"><summary>本期用量</summary>
         <p>模型 {published.usage.modelCalls} 次，联网请求 {published.usage.searchCalls} 次。输入 {published.usage.input}、输出 {published.usage.output} tokens。</p>
@@ -179,36 +175,28 @@ export function ResearchProcess({report,close,status}:{report:ResearchTrace;clos
 function Perspectives({report, openSource}: References) {
   const [expanded, setExpanded] = useState<string[]>([])
   const all = report.sections.every(s => expanded.includes(s.role))
-  return <section className="sheet perspectives">
-    <div className="section-head">
-      <h2><BookOpen size={19}/>专家观点</h2>
-      {!!report.sections.length && <button className="link" onClick={() => setExpanded(all ? [] : report.sections.map(s => s.role))}>
-        {all ? '全部收起' : '全部展开'}<ChevronDown size={14} className={all ? 'rotate' : ''}/>
-      </button>}
-    </div>
+  return <section className="perspectives">
+    {!!report.sections.length && <div className="section-head"><span className="muted">三位专家的最新稿件</span>
+      <button className="link" onClick={() => setExpanded(all ? [] : report.sections.map(s => s.role))}>{all ? '全部收起' : '全部展开'}</button></div>}
     {report.sections.map(section => {
       const original=report.originals?.find(s=>s.role===section.role)
       const isOpen = expanded.includes(section.role)
       const extra = additionalText(section)
       const toggle = () => setExpanded(prev => isOpen ? prev.filter(id => id !== section.role) : [...prev,section.role])
-      return <article className={'perspective ' + section.role} key={section.role}>
-        <RoleIcon role={section.role}/>
-        <div className="perspective-copy">
-          <button aria-expanded={isOpen} className="section-toggle" onClick={toggle}>
-            <span className="expert-name">{roles[section.role].label}</span>
-            <span className="section-title">{section.title}</span>
-            <ChevronDown className={isOpen ? 'rotate' : ''} size={19}/>
-          </button>
-          <p>{section.summary}</p>
-          {original&&section.messageId&&original.messageId!==section.messageId&&<details className="revision">
-            <summary>已修订 · 对照独立原稿</summary><strong>{original.title}</strong><p>{original.summary}</p><p>{additionalText(original)}</p>
-            <Citations ids={original.evidenceIds} report={report} openSource={openSource}/>
-          </details>}
-          {isOpen && extra && <p className="full-text">{extra}</p>}
-          <div className="section-tools">
-            <Citations ids={section.evidenceIds} report={report} openSource={openSource}/>
-            <button className="link" onClick={toggle} aria-expanded={isOpen}>{isOpen ? '收起分析' : '查看分析'}</button>
-          </div>
+      return <article className="perspective" key={section.role}>
+        <button aria-expanded={isOpen} className="section-toggle" onClick={toggle}>
+          <span className="expert-name">{roles[section.role].label}</span>
+          <span className="section-title">{section.title}</span>
+        </button>
+        <p>{section.summary}</p>
+        {original&&section.messageId&&original.messageId!==section.messageId&&<details className="revision">
+          <summary>已修订，对照独立原稿</summary><strong>{original.title}</strong><p>{original.summary}</p><p>{additionalText(original)}</p>
+          <Citations ids={original.evidenceIds} report={report} openSource={openSource}/>
+        </details>}
+        {isOpen && extra && <p className="full-text">{extra}</p>}
+        <div className="section-tools">
+          <Citations ids={section.evidenceIds} report={report} openSource={openSource}/>
+          <button className="link" onClick={toggle} aria-expanded={isOpen}>{isOpen ? '收起全文' : '展开全文'}</button>
         </div>
       </article>
     })}
@@ -319,7 +307,7 @@ function adopted(report:Report,ids?:string[]){
   return names.length?'采纳'+names.join('、'):'主编独立补证'
 }
 
-function meetingLine(report:Report){
+function meetingLine(report:ResearchTrace){
   if(!report.meeting)return undefined
   const asks=report.messages.filter(m=>m.stage==='discussion'&&m.action&&['ASK','CHALLENGE','INVITE'].includes(m.action)).length
   const revisions=report.messages.filter(m=>m.action==='REVISE').length
