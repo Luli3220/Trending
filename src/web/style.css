@@ -113,7 +113,7 @@ small,.note { font-size:13px }
 .section-tools { margin-top:12px; justify-content:space-between; gap:14px }
 .citations { flex-wrap:wrap; gap:5px; color:var(--muted); font-size:12px }
 .citations>span { margin-right:3px }
-.citations button,.index { display:inline-flex; align-items:center; justify-content:center; background:#f0f4f1; color:#4d6c61; font-size:12px; line-height:1; font-weight:500; border-radius:5px; min-width:22px; height:22px; flex:none; padding:0 5px; font-variant-numeric:tabular-nums }
+.citations button,.index { display:inline-flex; align-items:center; justify-content:center; background:#f0f4f1; color:#4d6c61; font-size:12px; line-height:1; font-weight:500; border-radius:5px; min-width:22px; height:22px; flex:none; padding:0 5px; font-variant-numeric:tabular-nums; white-space:nowrap; overflow-wrap:normal }
 .citations button:hover { background:var(--teal); color:white }
 .perspective .full-text { background:#f7f9f7; padding:14px 17px; font-size:14px; margin-top:12px; border-radius:7px; line-height:1.9 }
 .reading-aside .sheet { padding:23px }
@@ -174,7 +174,8 @@ dialog::backdrop { background:rgb(10 35 30/.32) }
 .bubble .full-text { display:block; border-top:1px solid #d9e4dd; margin-top:9px; padding-top:10px }
 .message .citations { margin-top:8px }
 .chat-end { background:var(--soft); width:fit-content; padding:4px 14px; border-radius:30px; margin:auto }
-.ev-line { display:grid; width:100%; grid-template-columns:25px minmax(0,1fr) 17px; align-items:baseline; gap:10px; padding:15px 0; border-bottom:1px solid var(--soft); font-size:14px }
+.ev-line { display:grid; width:100%; grid-template-columns:46px minmax(0,1fr) 17px; align-items:baseline; gap:10px; padding:15px 0; border-bottom:1px solid var(--soft); font-size:14px }
+.ev-line .index { width:100%; box-sizing:border-box }
 .ev-line small { display:block; margin-top:4px }
 .ev-line:hover { color:var(--teal) }
 /* Status */

@@ -108,7 +108,11 @@
 .bibliography summary small{font-weight:400}
 .bibliography summary svg:last-child{margin-left:auto}
 .bibliography[open] summary{padding-bottom:16px;border-bottom:1px solid var(--line)}
-.ev-line{grid-template-columns:34px minmax(0,1fr) 17px;overflow-wrap:anywhere}
+.reading-aside .bibliography .ev-line{padding:12px 0;gap:8px}
+.reading-aside .bibliography .ev-line strong{font-size:13px;font-weight:600;line-height:1.45}
+.reading-aside .bibliography .ev-line small{font-size:12px}
+.ev-line{grid-template-columns:46px minmax(0,1fr) 17px}
+.ev-line>span:nth-child(2){min-width:0;overflow-wrap:anywhere}
 .meeting-modal .perspectives{padding:0;border:0}
 .process-tabs .segmented{width:100%;justify-content:space-between}
 .process-tabs button{flex:1;white-space:nowrap;text-align:center;padding:8px 5px}
