@@ -85,15 +85,17 @@ export function ArchivePage({ reports, open, latest }: {
   reports: AppState['reports']; open: (id:string) => void; latest: () => void
 }) {
   return <>
-    <div className="page-title"><h1>历史日报</h1><p>共 {reports.length} 期，同日重新生成会更新当期内容。</p></div>
-    <div className="sheet archive">
-      {!reports.length && <div className="empty"><Archive size={34}/><h2>暂无日报</h2><button className="link" onClick={latest}>前往研究日报<ArrowRight size={14}/></button></div>}
-      {reports.map(r => <button key={r.id} className="archive-item" onClick={() => open(r.id)}>
-        <span className="archive-date">{r.date}</span>
-        <span className="archive-title">{r.headline}</span>
-        <small>{r.mode === 'demo' ? '模拟 · ' : ''}{when(r.createdAt, 'time')}</small>
-        <ArrowRight size={18}/>
-      </button>)}
-    </div>
+    <div className="page-title"><h1>往期日报</h1><p>共 {reports.length} 期。同一天重新研究会替换当期。</p></div>
+    <ol className="sheet archive">
+      {!reports.length && <li className="empty"><p>还没有日报。</p><button className="link" onClick={latest}>去生成第一期</button></li>}
+      {reports.map(r => {
+        const [date,weekday]=when(r.date,'calendar').split(' · ')
+        return <li key={r.id}><button className="archive-item" onClick={() => open(r.id)}>
+          <span className="archive-date">{date}<small>{weekday}</small></span>
+          <span className="archive-title">{r.headline}</span>
+          <small>{r.mode === 'demo' ? '虚构样稿，' : ''}{when(r.createdAt, 'time')} 生成</small>
+        </button></li>
+      })}
+    </ol>
   </>
 }
