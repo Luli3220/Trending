@@ -4,7 +4,7 @@ import {
 } from 'lucide-react'
 import {articleGroups,citedSources,emptyChapter,type Evidence,type Message,type Report,type ReportSection,type ResearchTrace,type SearchLog} from '../contracts.ts'
 import {excerpt} from './excerpt.ts'
-import { actionNames, Modal, RoleIcon, roles, when } from './Shared.tsx'
+import { actionNames, Modal, roles, when } from './Shared.tsx'
 
 interface References {
   report: ResearchTrace
@@ -422,8 +422,7 @@ export function Daily({ report, manage, goBack, backToToday, schedule, canAsk, c
           </details>}
           <div className="ed-foot">
             <span>组合：{holdings||'暂无公司'}{report.mode==='demo'&&'。离线样稿未对这些公司开展真实研究'}</span>
-            <span><button className="link" onClick={manage}>管理公司</button>
-              {schedule&&<button className="link" onClick={manage}>{schedule.enabled?`每天 ${schedule.time} 生成`:'设置日报时间'}</button>}</span>
+            <span><button className="link" onClick={manage}>管理公司</button></span>
           </div>
         </div>
       </div>

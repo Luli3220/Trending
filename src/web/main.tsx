@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowRight, Check, LoaderCircle, NotebookText, X } from 'lucide-react'
+import { Check, LoaderCircle, X } from 'lucide-react'
 import type { AppState, Report, Security, ResearchTrace } from '../contracts.ts'
 import { Brand } from './Illustration.tsx'
 import { ArchivePage, Manage } from './Manage.tsx'
@@ -142,7 +142,7 @@ function App() {
     }
   }
   if (!app) return <main className="page startup"><Brand/>{error ?
-    <div className="empty"><p role="alert">{error}</p><button className="secondary" onClick={() => void refresh(true)}>重新连接</button></div> : <Loading/>}</main>
+    <div className="empty"><p role="alert" className="startup-error">{error}</p><button className="secondary" onClick={() => void refresh(true)}>重新连接</button></div> : <Loading/>}</main>
 
   const generating = writing === 'reports' || app.busy
   const outdated=app.apiVersion!==4
@@ -173,18 +173,18 @@ function App() {
       {outdated&&<div className="notice">此端口运行的是旧版服务，仅可查看归档。请使用新版服务地址，或重启当前服务后刷新。</div>}
       {app.mode==='live'&&(!app.modelEnabled||!app.searchEnabled)&&<div className="notice">真实日报需要模型和联网搜索。请检查 .env 中的 WC_LLM、WC_SEARCH 与密钥，重启后再生成。</div>}
       {app.lastFailure&&!error&&!generating&&<div role="alert" className="notice">{app.lastFailure}</div>}
-      {generating && <div className="notice" role="status"><LoaderCircle className="spin" size={17}/>{progress||'正在准备本期研究'}。{app.modelEnabled?'研究会在后台继续，可以关闭页面，请保持本地服务运行。':''}{trace&&<button className="link" onClick={()=>setViewProcess(true)}>查看实时过程 <ArrowRight size={14}/></button>}</div>}
+      {generating && <div className="notice progress" role="status"><LoaderCircle className="spin" size={15}/><span>{progress||'正在准备本期研究'}。{app.modelEnabled?'研究在后台进行，可以关闭页面，但请保持本地服务运行。':''}</span>{trace&&<button className="link" onClick={()=>setViewProcess(true)}>查看进度</button>}</div>}
       {viewProcess&&(app.busy?trace:report)&&<ResearchProcess report={(app.busy?trace:report)!} status={app.busy?progress:undefined} close={()=>setViewProcess(false)}/>}
       {changed && page === 'daily' && !generating && <div className="notice">
-        <span>公司列表已变更，本期仍显示生成时的组合。</span>
-        {app.holdings.length > 0 ? <button className="link" disabled={disabled} onClick={generate}>按新组合生成<ArrowRight size={15}/></button>
-          : <button className="link" onClick={manage}>添加公司<ArrowRight size={15}/></button>}
+        <span>公司列表改过了，这期仍按生成时的组合。</span>
+        {app.holdings.length > 0 ? <button className="link" disabled={disabled} onClick={generate}>按新组合重新研究</button>
+          : <button className="link" onClick={manage}>添加公司</button>}
       </div>}
       {page === 'daily' ? report ?
         <Daily key={report.createdAt} report={report} manage={manage} backToToday={latest} schedule={app.schedule} canAsk={app.apiVersion===4&&app.modelEnabled} canSearch={app.searchEnabled}/> :
-        <div className="empty sheet"><NotebookText size={36}/><h2>{generating?'正在撰写第一期日报':app.holdings.length ? '准备第一期日报' : '添加第一家公司'}</h2>
-          <p>添加持有或关注的公司，三位专家将从商业动态、宏观政策和全球竞争力出发，研究与你有关的变化。</p>
-          {app.holdings.length ? generationButton : <button className="primary" onClick={manage}>我的公司 <ArrowRight size={15}/></button>}
+        <div className="empty sheet first-run"><h2>{generating?'第一期日报正在研究':app.holdings.length ? '还没有今天的日报' : '先添加要跟踪的公司'}</h2>
+          <p>{app.holdings.length?'三位专家会分头查企业动态、宏观政策和基本面，再由主编写成一份几分钟能读完的日报。':'持有和关注的公司都会进入每天的研究。'}</p>
+          {!generating&&(app.holdings.length ? generationButton : <button className="primary" onClick={manage}>添加公司</button>)}
         </div>
         : page === 'archive' ? archiveId ? <ArchivedReport key={archiveId} id={archiveId} app={app}/> :
           <ArchivePage reports={app.reports} open={id => change('archive/'+id)} latest={latest}/> :
@@ -196,9 +196,9 @@ function App() {
     <footer className="page footer"><span>望潮，仅供研究参考</span><button className="link" onClick={manage}>{app.schedule.enabled ? '每天北京时间 ' + app.schedule.time + ' 生成' : '定时日报已关闭'}</button></footer>
     {toast && <div className="toast" role="status"><Check size={15}/>{toast}</div>}
     {info && <Modal title="当前研究环境" close={() => setInfo(false)}>
-      <p>{app.mode === 'demo' ? '当前使用模拟资料演示研究过程。数字、事件和企业披露仅作示例。' : '研究时，公司名单和分组将发给所配置的模型。商业情报、宏观政策和企业基本面三位专家可自主搜索公开资料、交叉复核，由主编成稿。'}</p>
-      <p>{app.modelEnabled ? '模型分析已开启。生成报告可能消耗 API 额度，引用缺失时会要求补正。' : '当前未启用模型，仅演示模式可用样例。'}</p>
-      <p>同一天重新生成将更新当期日报。自动生成仅在服务运行期间执行。</p>
+      <p>{app.mode === 'demo' ? '现在用的是虚构资料，只演示阅读方式。数字、事件和公告都是示例。' : '研究时，公司名单和分组会发给配置的模型。三位专家各自检索公开资料、相互复核，再由主编成稿。'}</p>
+      <p>{app.modelEnabled ? '模型已开启，每次研究和追问都会消耗 API 额度。' : '没有启用模型，只能看演示样稿和旧日报。'}</p>
+      <p>同一天重新研究会替换当期。定时日报只在本地服务运行时执行。</p>
       <div className="button-row"><button className="secondary" onClick={()=>{setInfo(false);manage()}}>管理公司</button></div>
     </Modal>}
   </>

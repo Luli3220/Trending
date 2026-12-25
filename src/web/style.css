@@ -66,6 +66,12 @@ small,.note { font-size:13px }
 .empty { display:flex; flex-direction:column; min-height:280px; align-items:center; justify-content:center; text-align:center; gap:14px; color:var(--muted); padding:28px }
 .empty svg { color:var(--muted) }
 .empty .primary svg { color:#fff }
+.first-run { min-height:320px; gap:12px }
+.first-run h2 { font-size:22px; color:var(--text) }
+.first-run p { max-width:28em; color:var(--muted) }
+.startup-error { color:var(--cin) }
+.notice.progress { align-items:center; gap:10px }
+.notice.progress .link { margin-left:auto }
 .empty h2 { color:var(--text) }
 .startup { padding-top:4rem }
 .spin { animation:spin 1.1s linear infinite }
