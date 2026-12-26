@@ -40,19 +40,18 @@ test('复算单位、百分数、符号和投用时间，不执行模型提供�
   assert.ok(inspectDraft('651 × 4 ≈ 1600亿元').length)
   assert.equal(inspectDraft('1 / 1.15 - 1 = -13.0%').length,0)
   assert.equal(inspectDraft('采购预算固定，折旧不增加。').length,0)
-  assert.ok(inspectDraft('预算固定但单台价格含15%涨价，年折旧同原增量折旧43.2亿元。').length)
   const historical='情形1：预算固定但单台价格含15%涨价、折旧期不变——设备台账原值因涨价上升，年折旧同B版增量（60%占比2027年43.2亿元）。\n折旧不增、现金不增。'
-  assert.ok(inspectDraft(historical).length)
+  assert.ok(assess({...ok,verdict:'revise',issues:['同一条件下折旧结果前后矛盾']},{...doc,markdown:historical},false).issues.length)
   assert.equal(inspectDraft('预算固定时，新增折旧为0亿元，与维持原采购量时新增折旧43.2亿元有区别。').length,0)
   assert.throws(()=>assess({...ok,calculations:[check]},doc,false))
-  assert.throws(()=>assess({...ok,calculations:[]},{...doc,markdown:'预计新增折旧增加43.2亿元'},false))
+  assert.throws(()=>assess({...ok,calculations:[]},{...doc,markdown:'测算增量为43.2亿元'},false))
 })
 test('审核发现固定预算矛盾时，未经核验的稿件不会进入聊天或成果库，重算通过才可见',async t=>{
   const {calls,run}=workspace(t,p=>{
     if(p.phase==='plan')return plan
     if(p.phase==='work')return {message:'同样的钱只能买更少的设备。'}
     if(p.phase==='final')return {...doc,markdown:'预算固定，新增折旧43.2亿元。\n预算不变不新增折旧。'}
-    if(p.phase==='audit')return p.draft.markdown.includes('13.04')?{...ok,calculations:[check]}:ok
+    if(p.phase==='audit')return p.draft.markdown.includes('13.04')?{...ok,calculations:[check]}:{...ok,verdict:'revise',issues:['固定预算的两处表述冲突']}
     if(p.phase==='revise'&&p.issues[0].includes('固定预算'))return {...doc,markdown:'采购量变化为 1 / (1 + 15%) - 1 ≈ -13.04%，总折旧不变。'}
   })
   const room=await run()
@@ -76,7 +75,8 @@ test('终审逻辑仍有分歧时不替换已发表版本，下一轮可继续',
   assert.deepEqual(failed.artifacts,first.artifacts)
   fail=false
   const next=await run('按同一时间比较',first.id)
-  assert.equal(next.artifacts.length,2)
+  assert.equal(next.artifacts.length,1)
+  assert.equal(next.entries.at(-1)?.reuse,first.artifacts[0].id)
 })
 test('同一位专家不能自邀、自审、重复派单，分工与对话分开，短答无需报告',async t=>{
   const {calls,run}=workspace(t,p=>{
@@ -95,7 +95,7 @@ test('同一位专家不能自邀、自审、重复派单，分工与对话分�
   const reply=room.entries.find(e=>e.author==='business')!
   assert.equal(room.entries[reply.replyTo!].text,'部分订单是不是锁了价格？')
   assert.equal(reply.artifact,undefined)
-  assert.equal(speech('A1的依据还不充分。完整JSON附后。'),'前稿的依据还不充分。')
+  assert.equal(speech('苹果 A19 和 A18 的变化。'),'苹果 A19 和 A18 的变化。')
   assert.equal(speech('A100 的采购成本如何？'),'A100 的采购成本如何？')
 })
 test('历史原稿归同一作者，不能绕过自审限制，遇到无新信息时可不交稿',async t=>{

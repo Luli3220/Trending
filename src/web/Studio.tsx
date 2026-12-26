@@ -1,7 +1,7 @@
 import React,{useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {ArrowLeft,ArrowUpRight,ChevronDown,ChevronRight,FileText,LoaderCircle,Plus,UsersRound} from 'lucide-react'
 import type {AppState,Evidence,Report} from '../contracts.ts'
-import {names,stripMentions,contextOf,type Anchor,type Artifact,type TopicMeta,type Topic,type Origin,type Study} from '../studio.ts'
+import {currentResult,names,stripMentions,contextOf,type Anchor,type Artifact,type TopicMeta,type Topic,type Origin} from '../studio.ts'
 import {request} from './request.ts'
 import {roles,when} from './Shared.tsx'
 import {SourceModal} from './Daily.tsx'
@@ -38,14 +38,7 @@ function Quote({origin,cite}:{origin:Origin;cite?:Cite}){
     {cite&&origin.evidenceIds.map((id,i)=><button key={id} className="inline-source" onClick={()=>cite(id,origin.text)}>[{i+1}]</button>)}
   </details>
 }
-function Task({state}:{state:Study}){
-  return <div className="lab-task">
-    <strong>{state.goal}</strong>
-    {([['研究条件',state.constraints],['本轮调整',state.changes],['待核实',state.open]] as const).map(([label,list])=>list.length>0&&
-      <div key={label}><small>{label}</small>{list.map((x,i)=><p key={i}>{x}</p>)}</div>)}
-  </div>
-}
-function Journal({topic,open,review,cite}:{topic:Topic;open:(item:Artifact)=>void;review:Review;cite:Cite}){
+function Journal({topic,open,ask,cite}:{ask:(i:number,review:boolean)=>void;topic:Topic;open:(item:Artifact)=>void;cite:Cite}){
   const log=useRef<HTMLDivElement>(null)
   const following=useRef(true)
   useLayoutEffect(()=>{
@@ -60,7 +53,7 @@ function Journal({topic,open,review,cite}:{topic:Topic;open:(item:Artifact)=>voi
     {topic.entries.map((entry,i)=>{
       const {author,at,text,tools,attachment}=entry
       const reply=entry.replyTo===undefined?undefined:topic.entries[entry.replyTo]
-      const doc=items.get(entry.artifact??'')
+      const doc=items.get(entry.artifact??entry.reuse??'')
       const ref=items.get(entry.review??'')
       const file=attachment&&<button className="link" onClick={()=>cite(attachment)}><FileText size={14}/>{topic.materials[attachment]}</button>
       if(author==='system')return <div className="lab-system" key={i}>{text} {file}
@@ -75,18 +68,22 @@ function Journal({topic,open,review,cite}:{topic:Topic;open:(item:Artifact)=>voi
             {entry.target&&entry.target!==author&&<span>{reply?'回复':'@'}{names[entry.target]}</span>}<time>{when(at,'time')}</time></header>
           {ref&&<button className="link" onClick={()=>open(ref)}>复核《{ref.title}》V{ref.version}</button>}
           {file}
-          {reply&&<button className="lab-reply" onClick={()=>document.getElementById('speech-'+entry.replyTo)?.scrollIntoView({block:'center'})}>{reply.text}</button>}
-          <p><Inline ids={doc?.evidenceIds??entry.evidenceIds} text={text} cite={cite}/></p>
+          {reply&&<button className="lab-reply" onClick={()=>document.getElementById('speech-'+entry.replyTo)?.scrollIntoView({block:'center'})}>{entry.quote||reply.text}</button>}
+          {!entry.assignments?.length&&<p><Inline ids={entry.evidenceIds??doc?.evidenceIds} text={text} cite={cite}/></p>}
           {!!entry.assignments?.length&&<details className="lab-tools">
-            <summary>查看分工 <ChevronDown size={13}/></summary>
+            <summary>{entry.assignments.map(j=>names[j.role]).join('、')}参与调查 <ChevronDown size={13}/></summary>
+            <p>{text}</p>
             {entry.assignments.map(j=><div key={j.role}><b>{names[j.role]}</b>　{j.task}</div>)}
           </details>}
           {!!tools?.length&&<details className="lab-tools"><summary>检索与阅读 · {tools.length} 次 <ChevronDown size={13}/></summary>
             {tools.map((t,j)=><div key={j}><small>{t.purpose} {t.query} · {t.status}</small>
               {t.ids.map((id,k)=><button key={id} className="inline-source" onClick={()=>cite(id,t.query)}>[{k+1}]</button>)}</div>)}
           </details>}
-          {doc&&<Card item={doc} open={()=>open(doc)} review={review}/>}
-          {entry.study&&!entry.assignments&&entry.study.changes.length>0&&<details className="lab-tools"><summary>本轮研究条件 <ChevronDown size={13}/></summary><Task state={entry.study}/></details>}
+          {!mine&&!entry.assignments?.length&&<div className="speech-actions">
+            {doc&&<button onClick={()=>open(doc)}><FileText size={13}/>{doc.series.startsWith('draft')?'专家底稿':entry.reuse?'沿用成果':'查看成果'} · V{doc.version}</button>}
+            <button onClick={()=>ask(i,false)}>追问</button>
+            <button onClick={()=>ask(i,true)}>请团队核实</button>
+          </div>}
         </div>
       </div>
     })}
@@ -152,7 +149,16 @@ export function Studio({app,hash}:{app:AppState;hash:string}){
   const review:Review=(a,who)=>{
     open(undefined)
     showPanel(false)
-    set(d=>({...d,audience:who,review:a,text:stripMentions(d.text)||'请复核这份成果的关键假设和依据，指出分歧并给出修订版。'}))
+    const selection=window.getSelection()?.toString().trim()
+    set(d=>({...d,audience:who,review:a,quote:selection&&a.markdown.includes(selection)?selection:undefined,replyTo:undefined,text:stripMentions(d.text)||'请复核这份成果的关键假设和依据，指出分歧并给出修订版。'}))
+    setFocus(n=>n+1)
+  }
+  function ask(i:number,verify:boolean){
+    const e=topic!.entries[i]
+    const selection=window.getSelection()?.toString().trim()
+    set(d=>({...d,audience:verify?'team':draft.audience,replyTo:i,review:undefined,
+      quote:selection&&e.text.includes(selection)?selection:e.text,text:d.text||(verify?'请核对这条发言的依据，说明判断是否需要修正。':'')}))
+    showPanel(false)
     setFocus(n=>n+1)
   }
   async function submit(stop=false){
@@ -161,7 +167,7 @@ export function Studio({app,hash}:{app:AppState;hash:string}){
     const anchor=origin&&{reportId:origin.reportId,createdAt:origin.createdAt,index:origin.index,kind:origin.kind}
     try{
       const t=await request<Topic>(id?'topics/'+id+(stop?'/stop':'/messages'):'topics','POST',stop?{}:{
-        text:draft.text,file:draft.file,audience:draft.audience,review:draft.review?.id,anchor})
+        text:draft.text,file:draft.file,audience:draft.audience,review:draft.review?.id,replyTo:draft.replyTo,quote:draft.quote,anchor})
       if(!id){if(location.hash.slice(1)===hash)location.hash='lab/'+t.id;return}
       accept(t)
       if(!stop){set({text:'',audience:t.audience});setFocus(n=>n+1)}
@@ -191,26 +197,60 @@ export function Studio({app,hash}:{app:AppState;hash:string}){
     </section>
   }
   const outputs=topic.artifacts.filter((a,i,all)=>!all.slice(i+1).some(b=>b.series===a.series)).reverse()
+  const main=currentResult(topic)
+  const drafts=outputs.filter(a=>a.series.startsWith('draft'))
+  const runs=topic.runs??[]
+  const totals=runs.reduce((t,r)=>({calls:t.calls+r.calls,tools:t.tools+r.tools,tokens:t.tokens+r.usage.input+r.usage.output}),{calls:0,tools:0,tokens:0})
+  const states={active:'进行中',answered:'已回应',queued:'排队中',open:'待核实',cancelled:'已暂停',merged:'合并处理',skipped:'未重复调查'}
+  const jump=(i:number)=>{showPanel(false);requestAnimationFrame(()=>document.getElementById('speech-'+i)?.scrollIntoView({block:'center'}))}
   return <section className="lab-room">
     <header className="lab-header">
       <a href="#lab" aria-label="返回研究室"><ArrowLeft size={18}/></a>
       <div><h1>{topic.title}</h1><small>{demo?'虚构演示 · ':''}{names[topic.audience]} · {status[topic.status]}</small></div>
-      <button className="toggle-task link" onClick={()=>showPanel(!panel)}>{panel?'返回群聊':'成果与任务'}</button>
+      <button className="toggle-task link" onClick={()=>showPanel(!panel)}>{panel?'返回群聊':'结论与依据'}</button>
       <a className="link" href="#lab"><Plus size={15}/>新专题</a>
     </header>
     <section className={'lab-chat'+(panel?' fold':'')}>
-      <Journal {...{topic,open,review,cite}}/>
+      <Journal {...{topic,open,ask,cite}}/>
       {composer}
     </section>
     <aside className={'lab-side'+(panel?' reveal':'')}>
-      <h2>当前研究任务</h2>
-      <Task state={topic.study}/>
-      <h2>研究成果 <small>{outputs.length}</small></h2>
-      {outputs.length?outputs.map(a=><Card item={a} key={a.id} open={()=>open(a)}/>):<small>专家提交后会出现在这里。</small>}
+      <h2>{main?.scenario?'假设情景':main?'当前结论':working?'正在研究':'当前对话'}</h2>
+      {main?<section className="current-result">
+        <small>{main.author==='editor'&&main.check?'主编交付':names[main.author]+' · 独立研究'}　V{main.version}{working?' · 当前仍在研究':''}</small>
+        <p><Inline text={main.conclusion??topic.entries.find(e=>e.artifact===main.id)?.text??main.title} ids={main.evidenceIds} cite={cite}/></p>
+        <Card item={main} open={()=>open(main)} review={review}/>
+        {main.scenario&&topic.artifacts.some(a=>a.series==='main')&&<button className="link" onClick={()=>{
+          showPanel(false);set({text:'回到原来的基准情景',audience:'team'});setFocus(n=>n+1)
+        }}>回到基准情景</button>}
+      </section>:<p className="lab-summary">{working?topic.study.goal:topic.entries.findLast(e=>e.author!=='system'&&e.author!=='user')?.text??topic.study.goal}</p>}
+      {!!topic.study.changes.length&&<section className="summary-notes"><h3>判断有何变化</h3>{topic.study.changes.map((s,i)=><p key={i}>{s}</p>)}</section>}
+      {!!topic.study.open.length&&<section className="summary-notes"><h3>待核实</h3>{topic.study.open.map((s,i)=><p key={i}>{s}</p>)}</section>}
+      {!!topic.study.constraints.length&&<details className="lab-materials"><summary>研究条件<ChevronDown size={14}/></summary>
+        {topic.study.constraints.map((s,i)=><p key={i}>{s}</p>)}</details>}
+      {!!drafts.length&&<details className="lab-materials"><summary>专家底稿 · {drafts.length}<ChevronDown size={14}/></summary>
+        {drafts.map(a=><button key={a.id} onClick={()=>open(a)}>{names[a.author]} · {a.title}</button>)}</details>}
+      {!!runs.length&&<details className="lab-materials lab-runs"><summary>讨论与核对记录<ChevronDown size={14}/></summary>
+        <small>{demo?'离线演示':'累计'} · {totals.calls} 次{demo?'模拟':'模型'}请求 · {totals.tools} 次工具调用{!demo&&' · '+totals.tokens.toLocaleString()+' tokens'}</small>
+        {[...runs].reverse().map(r=><details key={r.start}><summary>{r.strategy==='dynamic'?'按需协作':'固定轮询'} · {when(r.startedAt)}</summary>
+          <button onClick={()=>jump(r.start)}>{topic.entries[r.start]?.text}</button>
+          <small>{r.reason??'研究中'} · {r.calls} 次请求 · {r.tools} 次工具 · {r.usage.input+r.usage.output} tokens</small>
+          {r.steps.map((s,i)=><div className="step" key={i}>
+            <small>{names[s.role]} · {states[s.state]}</small>
+            <p>{s.task}</p>
+            {s.explanation&&<p>{s.explanation}</p>}
+            {s.targetEntry!==undefined&&<button onClick={()=>jump(s.targetEntry!)}>被质疑的发言</button>}
+            {s.source!==undefined&&<button onClick={()=>jump(s.source!)}>起因</button>}
+            {s.response!==undefined&&<button onClick={()=>jump(s.response!)}>回应</button>}
+            {s.targetVersion&&<button onClick={()=>open(topic.artifacts.find(a=>a.id===s.targetVersion))}>对应版本</button>}
+            {s.evidenceIds?.map((id,i)=><button key={id} onClick={()=>cite(id,s.explanation)}>[{i+1}]</button>)}
+          </div>)}
+        </details>)}
+      </details>}
       <details className="lab-materials"><summary>研究材料 · {Object.keys(topic.materials).length} 份<ChevronDown size={14}/></summary>
         {Object.entries(topic.materials).map(([key,title])=><button key={key} onClick={()=>cite(key)}>{title}</button>)}
       </details>
-      {!demo&&topic.usage&&<small>本轮调用模型 {topic.usage.modelCalls} 次，检索 {topic.usage.searchCalls} 次</small>}
+      {!runs.length&&!demo&&topic.usage&&<small>本轮调用模型 {topic.usage.modelCalls} 次，检索 {topic.usage.searchCalls} 次</small>}
     </aside>
     {item&&<ArtifactDialog {...{topic,cite,review}} initial={item} close={()=>open(undefined)}/>}
     {source&&<SourceModal report={{evidence:[source.row]}} selected={0} context={source.context} close={()=>show(undefined)}/>}

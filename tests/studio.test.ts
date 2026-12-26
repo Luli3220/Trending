@@ -36,7 +36,7 @@ test('指定单个专家不调用主编，带上用户组合、附件与历史�
   const packets:Record<string,any>[]=[]
   const {lab,ws,db}=setup(t,{complete:async(_,raw)=>{
     packets.push(JSON.parse(raw))
-    return {...doc,markdown:'原表 [E1]',invites:[{role:'business',task:'验证'}]}
+    return {...doc,markdown:packets.length===1?'原表 [E1]':'税后口径修订 [E1]',invites:[{role:'business',task:'验证'}]}
   }})
   await ws.changeHolding('AAPL',true,'held','苹果')
   assert.throws(()=>lab.send({text:'@基本面专家，'}),/具体的研究问题/)
@@ -77,7 +77,7 @@ test('团队由主编分工，专家可邀请计划外同事，回应会交回�
     if(phase==='plan')return plan
     if(order.length===2)return {...doc,invites:[{role:'macro',task:'关税适用吗？'}]}
     if(role==='macro')return {...doc,markdown:'豁免适用',recheck:[{output:'A1',reason:'豁免后重新估算'}]}
-    return {...doc,markdown:'豁免后不增加支出'}
+    return {...doc,markdown:order.length>6?'新增免税条件，分地区披露。':'豁免后不增加支出'}
   }})
   const {id}=lab.send({text:'哪些条件影响采购？'})
   const room=await done(lab,id)
@@ -204,7 +204,7 @@ test('循环邀请提前停止，仍有分歧的事项交给主编并显示在�
   const room=await done(lab,id)
   assert.equal(room.artifacts.length,3)
   assert.equal(room.status,'ready')
-  assert.ok(room.study.open.some(task=>task.startsWith('待查')))
+  assert.ok(room.runs?.[0].steps.some(s=>s.state==='merged'))
 })
 test('演示可在同一专题改变预算假设并保留前版',async t=>{
   const db=new DatabaseSync(':memory:')

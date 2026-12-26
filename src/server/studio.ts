@@ -1,20 +1,31 @@
 import {randomUUID} from 'node:crypto'
 import type {DatabaseSync} from 'node:sqlite'
 import type {Report,Security,SourceMode,Evidence} from '../contracts.ts'
-import {audiences,contextOf,mentioned,hasQuestion,type Anchor,type Audience,type Topic,type TopicMeta} from '../studio.ts'
+import {audiences,contextOf,mentioned,hasQuestion,type Anchor,type Audience,type Topic,type TopicMeta,type Entry,type Run} from '../studio.ts'
 import {EditorialError} from '../research/editor-check.ts'
 import {conduct,type Room} from '../research/studio.ts'
 import type {Options} from '../research/harness.ts'
 import {modelEnabled,CapacityError} from './model.ts'
-import {measure} from './usage.ts'
+import {aside,intent,sourceReply} from '../research/studio-context.ts'
+import {measure,metering} from './usage.ts'
 import {AppError} from './error.ts'
 
 type Config={db:DatabaseSync;mode:SourceMode;owner:string;now:()=>string;holdings:()=>Security[];report:(id:string)=>Report;options:Options}
 function view({sources,background,mode,...t}:Room):Topic{return t}
 
+function endRun(room:Room,at:string,reason:string){
+  const run=room.runs?.at(-1)
+  if(!run||run.finishedAt)return
+  run.finishedAt=at;run.reason=reason
+  for(const s of run.steps)if(s.state==='active'||s.state==='queued'){
+    s.state='cancelled';s.explanation=reason
+    if(s.kind==='challenge')room.study={...room.study,open:[...new Set([...room.study.open,s.task])]}
+  }
+}
+
 export class Studio {
   private config:Config
-  private running=new Map<string,AbortController>()
+  private running=new Map<string,{controller:AbortController;room:Room;asides:Promise<void>[]}>()
   constructor(config:Config) {
     this.config=config
     const {db,mode,owner}=config
@@ -72,17 +83,19 @@ export class Studio {
       .map(row=>JSON.parse(String(row.meta)))
   }
   private pause(room:Room,message:string){
-    this.running.get(room.id)?.abort()
+    this.running.get(room.id)?.controller.abort()
+    endRun(room,this.config.now(),message)
+    delete room.pendingInput
     this.running.delete(room.id)
     room.status='paused'
     room.progress=''
     room.entries.push({author:'system',text:message,at:this.config.now(),tools:room.pendingTools})
     room.pendingTools=[]
     this.save(room)
-    return view(room)
+    return view(this.load(room.id))
   }
   stop(id:string){
-    const room=this.load(id)
+    const room=this.running.get(id)?.room??this.load(id)
     return room.status==='working'?this.pause(room,'已停止本轮研究，已有成果和资料已保留。'):view(room)
   }
   private create(text:string,anchor?:Anchor):Room{
@@ -106,11 +119,12 @@ export class Studio {
     return room
   }
   send(body:Record<string,unknown>,id?:string){
-    const {mode,now,options,holdings}=this.config
+    const {mode,now,options}=this.config
     if(mode==='live'&&!modelEnabled()&&!options.complete&&!options.chat)throw new AppError(409,'请先启用研究模型')
     const text=typeof body.text==='string'?body.text.trim():''
     if(!hasQuestion(text)||text.length>8000)throw new AppError(400,'请输入具体的研究问题，最多 8000 字。')
-    const room=id?this.load(id,true):this.create(text,body.anchor as Anchor)
+    const active=id?this.running.get(id):undefined
+    let room=active?.room??(id?this.load(id,true):this.create(text,body.anchor as Anchor))
     const at=now()
     const calls=mentioned(text)
     const audience=calls.length===1?calls[0]:calls.length?'team':(body.audience??room.audience) as Audience
@@ -119,6 +133,11 @@ export class Studio {
     if(body.review&&!review)throw new AppError(400,'没有找到要复核的版本')
     if(review&&review.author===audience&&/复核|核对|验证|审查/.test(text))
       throw new AppError(400,'请邀请其他成员复核，或直接给原作者新的条件来修订。')
+    const replyTo=body.replyTo as number|undefined
+    const referenced=replyTo===undefined?undefined:room.entries[replyTo]
+    if(replyTo!==undefined&&(!Number.isSafeInteger(replyTo)||!referenced))throw new AppError(400,'发言不存在')
+    const quote=typeof body.quote==='string'?body.quote.trim():undefined
+    if(quote&&!referenced?.text.includes(quote)&&!review?.markdown.includes(quote))throw new AppError(400,'选中的原文与发言不符')
     let attachment:string|undefined
     if(body.file){
       const {name,content}=body.file as Record<string,unknown>
@@ -128,39 +147,94 @@ export class Studio {
       room.sources.push({id:attachment,source:'用户附件',supplied:true,mode,kind:'news',symbols:[],title:name.slice(0,140),text:content,publishedAt:at,fetchedAt:at})
       room.materials[attachment]=name.slice(0,140)
     }
-    if(room.status==='working'){
-      this.running.get(room.id)?.abort()
-      room.entries.push({author:'system',text:'收到新的条件，已暂停原安排并保留已完成的工作。',at,tools:room.pendingTools})
+    const entry:Entry={author:'user',text,audience,at,review:review?.id,attachment,replyTo,quote,intent:intent(text,!!attachment)}
+    if(active&&entry.intent==='question'&&!review){
+      room.entries.push(entry)
+      const run=room.runs!.at(-1)!
+      const direct=sourceReply(room,entry)
+      if(direct)room.entries.push(direct)
+      else{
+        const {signal}=active.controller
+        const side=metering.run(run.usage,()=>aside(room,entry,{...options,beforeRequest:()=>{
+          if(run.calls>=(options.studioBudget?.calls??36)-4)throw Error('预算已满')
+          run.calls++
+        }},signal)).then(reply=>{
+          if(!signal.aborted){room.entries.push({...reply,at:now()});this.save(room)}
+        }).catch(()=>{
+          if(!signal.aborted){room.entries.push({author:'system',at:now(),text:'暂时无法回答这条追问，原任务继续。'});this.save(room)}
+        })
+        active.asides.push(side)
+      }
+      this.save(room)
+      return view(room)
     }
+    if(active&&entry.intent==='lead'&&!calls.length&&active.room.runs?.at(-1)?.steps.some(s=>s.state==='active'&&s.role!=='editor'&&s.kind!=='solo')){
+      // 留下当前调查。它交付后再将新材料交给主编评估，不用旧条件做最终交付。
+      active.room.entries.push(entry)
+      active.room.pendingInput=active.room.entries.length-1
+      this.save(active.room)
+      return view(active.room)
+    }
+    if(active){
+      active.controller.abort()
+      endRun(room,at,'研究条件已更新')
+      room=structuredClone(room)
+      room.entries.push({author:'system',text:'已保留已有材料和成果，按新条件继续。',at,tools:room.pendingTools})
+      delete room.pendingInput
+    }
+    room.entries.push(entry)
+    this.start(room,room.entries.length-1)
+    return view(room)
+  }
+  private start(room:Room,index:number){
+    const {holdings,options,now}=this.config
+    const entry=room.entries[index]
     room.pendingTools=[]
     room.holdings=holdings()
-    room.entries.push({author:'user',text,audience,at,review:review?.id,attachment})
-    room.audience=audience
+    room.audience=entry.audience!
     room.status='working'
     room.progress='正在阅读问题与已有资料'
     const controller=new AbortController()
-    this.running.set(room.id,controller)
-    this.save(room)
-    const {signal}=controller
+    const asides:Promise<void>[]=[]
+    this.running.set(room.id,{room,controller,asides})
+    const signal=controller.signal
+    const timer=setTimeout(()=>{
+      if(signal.aborted)return
+      this.pause(room,'本轮达到时间上限，已保留当前进度。')
+    },options.studioBudget?.ms??20*60_000)
+    timer.unref()
+    signal.addEventListener('abort',()=>clearTimeout(timer),{once:true})
     void measure(async usage=>{
       room.usage=usage
+      const run:Run={startedAt:now(),start:index,steps:[],calls:0,tools:0,usage,
+        strategy:options.strategy??(process.env.WC_STRATEGY==='round-robin'?'round-robin':'dynamic')}
+      room.runs??=[]
+      room.runs.push(run)
+      this.save(room)
       try{
         await conduct(room,{...options,signal},now,()=>this.save(room))
+        for(const job of asides)await job
         if(!signal.aborted)room.status='ready'
       }catch(error){
-        if(!signal.aborted){
+        if(!signal.aborted&&room.pendingInput===undefined){
           room.status='error'
           room.entries.push({author:'system',at:now(),text:error instanceof EditorialError||error instanceof CapacityError?error.message:'这轮未能交付完整成果。请检查模型连接，或补充更具体的材料后继续。已有版本已保留。',tools:room.pendingTools})
           room.pendingTools=[]
         }
       }finally{
+        clearTimeout(timer)
         if(!signal.aborted){
+          const pending=room.pendingInput
+          endRun(room,now(),pending!==undefined?'纳入补充材料':room.status==='error'?'未能完成交付':run.reason??'已完成')
           this.running.delete(room.id)
           room.progress=''
-          this.save(room)
+          if(pending!==undefined){
+            controller.abort()
+            delete room.pendingInput
+            this.start(room,pending)
+          }else this.save(room)
         }
       }
     }).catch(()=>console.warn('未能保存专题进度'))
-    return view(room)
   }
 }

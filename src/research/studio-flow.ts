@@ -1,102 +1,107 @@
 import {experts,type Expert} from '../contracts.ts'
-import type {Artifact,Author} from '../studio.ts'
+import type {Artifact,Author,Entry,Step,Run} from '../studio.ts'
 import {text} from './harness.ts'
 
 export type Task={role:Expert;task:string}
-export type Job=Task & {from:Author;replyTo?:number;returning?:boolean}
-export type Followup={role:Author;task:string;review?:Artifact}
-
-// 新会话不把工作编号写入模型可见的正文。旧稿中仍可能有这些标记。
-export function prose(value:unknown){
-  return text(value)
-    .replace(/(?:完整|详细)?\s*JSON\s*(?:附后|如下|见附件)[。.]?/gi,'')
-    .replace(/(?:复核|修订)?[（(]?V\d+(?:版|校对定稿|定稿)?[）)]?(?=稿|修订|已出|复核|[，。；、：\s]|$)/gi,'')
-    .replace(/(?<![A-Za-z0-9])A\d{1,2}(?:[、/和与]A\d{1,2})*(?=的|稿|中|已|第|相应|[，。：、\s]|$)/g,'前稿')
-    .replace(/(?<![A-Za-z0-9])E\d+(?:[、/]E\d+)*(?![A-Za-z0-9])/g,'原始资料')
-    .replace(/^[\s：，、。]+/,'').trim()
-}
-export function speech(value:unknown){
-  const line=prose(value).replace(/^(?:收到[，。！ ]*|先给结论[：: ]*|(?:我先)?抓住一个关键疑点[：: ]*)+/,'')
-  if(!line||line.length>210||/完整\s*JSON|无需再调度|^[#|]/i.test(line))
-    throw Error('把发言改为一两句自然对话，直接说发现或问题，不贴报告和工作指令。')
-  return line
-}
+export type Job=Task & {from:Author;steps:Step[];priority:number}
+export type Followup={role?:Author;task:string;review?:Artifact;entry?:number;challenge?:boolean;invalid?:boolean}
+export const prose=(value:unknown)=>text(value)
+export const speech=prose
 export function tasks(value:unknown):Task[]{
   if(!Array.isArray(value))return []
   return value.flatMap(j=>j&&experts.includes(j.role)&&typeof j.task==='string'&&j.task.trim()?
-    [{role:j.role as Expert,task:prose(j.task).slice(0,300)}]:[]).slice(0,3)
+    [{role:j.role as Expert,task:prose(j.task)}]:[])
 }
-const normal=(s:string)=>s.normalize('NFKC').toLowerCase().replace(/请|麻烦|一下|帮我|重新|再|核实|确认|核对|复核|检查|[^\p{L}\p{N}%]/gu,'')
-export function similar(a:string,b:string){
-  const x=normal(a),y=normal(b)
-  if(x===y)return true
-  if(Math.min(x.length,y.length)<5||x.match(/\d+/g)?.join()!==y.match(/\d+/g)?.join())return false
-  const pairs=(str:string)=>new Set(Array.from(str.slice(1),(_,i)=>str.slice(i,i+2)))
-  const p=pairs(x),q=pairs(y)
-  const shared=[...p].filter(t=>q.has(t)).length
-  return 2*shared/(p.size+q.size)>.76
+// 只忽略礼貌用语和末尾标点，保留地区、否定、时间、符号与单位。
+const normal=(s:string)=>s.normalize('NFC').trim().replace(/^(?:麻烦|请|帮我)+/,'').replace(/[。？?！!]+$/,'').trim()
+export const similar=(a:string,b:string)=>normal(a)===normal(b)
+
+export function followups(raw:{invites?:unknown;recheck?:unknown},artifacts:Artifact[],entries:Entry[]):Followup[]{
+  const result:Followup[]=tasks(raw.invites)
+  if(Array.isArray(raw.recheck))for(const r of raw.recheck){
+    if(!r||typeof r.reason!=='string'||!r.reason.trim())continue
+    const doc=typeof r.output==='string'&&/^A\d+$/.test(r.output)?artifacts[Number(r.output.slice(1))-1]:artifacts.find(a=>a.id===r.output)
+    const entry=Number.isSafeInteger(r.entry)?r.entry:undefined
+    const target=entry===undefined?undefined:entries[entry]
+    const role=target?.author??doc?.author??r.role
+    const invalid=(r.output!=null&&!doc)||(r.entry!=null&&!target)||(target&&doc&&target.author!==doc.author)
+    const fallback=entries.findLastIndex(e=>e.author===role)
+    result.push({role,task:speech(r.reason),challenge:true,invalid,review:doc,entry:entry??(doc?undefined:fallback>=0?fallback:undefined)})
+  }
+  return result
 }
 
-// 每条新用户消息单独调度。专家仅在同事指出具体冲突时返场一次，不再展开新一轮委派。
 export class Discussion {
   pending:Job[]=[]
-  private done=new Set<Expert>()
-  private asked=new Map<Expert,string[]>()
-  private reviewed=new Set<string>()
-  private returned=new Set<Expert>()
   unresolved=new Set<string>()
-  plan(jobs:Task[]){
-    for(const j of jobs)this.schedule(j,'editor')
-  }
-  private schedule(job:Task,from:Author,replyTo?:number){
-    if(job.role===from)return false
-    const previous=this.asked.get(job.role)??[]
-    if(previous.some(t=>similar(t,job.task)))return false
-    this.asked.set(job.role,[...previous,job.task])
-    const pending=this.pending.find(j=>j.role===job.role)
-    if(pending){
-      pending.task+='\n'+job.task
-      // 原有的任务保留，新增问题一次回答。
-      pending.from=from
-      pending.replyTo=replyTo
-    }else this.pending.push({...job,from,replyTo,returning:this.done.has(job.role)})
-    return true
-  }
-  next(){
-    const j=this.pending.shift()
-    if(j){
-      this.done.add(j.role)
-      if(j.returning)this.returned.add(j.role)
-    }
-    return j
-  }
-  invite(from:Expert,f:Followup,replyTo:number,artifacts:Artifact[]){
+  private seen=new Map<string,Step>()
+  private run:Run
+  private cursor=0
+  constructor(run:Run){this.run=run}
+  add(from:Author,f:Followup,source?:number,kind:Step['kind']='question',basis=''){
     const {role,task,review}=f
-    if(role===from||review?.author===from||!task)return false
-    if(review){
-      if(this.reviewed.has(review.id)||artifacts.findLast(a=>a.series===review.series)!==review)return false
-      this.reviewed.add(review.id)
-    }
-    if(role==='editor')return true // 主编收稿时一起处理
-    if(this.returned.has(from)||this.returned.has(role)||this.done.has(role)&&!review){
-      if(!this.asked.get(role)?.some(q=>similar(q,task)))this.unresolved.add(task)
+    const step:Step={role:role??'editor',task,kind:f.challenge?'challenge':kind,state:'queued',source,
+      targetEntry:f.entry,targetVersion:review?.id}
+    this.run.steps.push(step)
+    if(f.invalid||!role||(role!=='editor'&&!experts.includes(role))){
+      step.role='editor'
+      this.defer(step,'无法定位，留给主编核对')
       return false
     }
-    return this.schedule({role,task},from,replyTo)
+    if(role===from){
+      step.state='skipped';step.explanation='原作者可以修订，不能自行发起独立复核'
+      return false
+    }
+    const key=JSON.stringify([role,normal(task),review?.id,f.entry,basis])
+    const prev=this.seen.get(key)
+    if(prev){
+      step.state='merged';step.explanation='相同问题已交办';step.response=prev.response
+      if(prev.state==='open')this.unresolved.add(task)
+      const same=this.pending.find(j=>j.steps.includes(prev))
+      if(same)same.steps.push(step)
+      return false
+    }
+    this.seen.set(key,step)
+    if(role==='editor')return true
+    const priority=kind==='audit'?3:f.challenge?2:from!=='editor'?1:0
+    const pending=this.pending.find(j=>j.role===role)
+    if(pending){
+      pending.steps.push(step)
+      if(!pending.task.split('\n').some(s=>similar(s,task)))pending.task+='\n'+task
+      if(pending.priority<priority){pending.priority=priority;pending.from=from}
+    }else this.pending.push({role,task,steps:[step],from,priority})
+    return true
   }
-}
-
-export function followups(raw:{invites?:unknown;recheck?:unknown},artifacts:Artifact[]):Followup[]{
-  const checks:Followup[]=[]
-  if(Array.isArray(raw.recheck))for(const r of raw.recheck.slice(0,3)){
-    if(!r||typeof r.reason!=='string'||!r.reason.trim())continue
-    const review=typeof r.output==='string'&&/^A\d+$/.test(r.output)
-      ?artifacts[Number(r.output.slice(1))-1]:artifacts.findLast(a=>a.author===r.role)
-    if(review)checks.push({role:review.author,task:speech(r.reason),review})
+  plan(jobs:Task[],source?:number,kind:Step['kind']='work'){
+    for(const job of jobs)this.add('editor',job,source,kind)
   }
-  // 同一作者只收到一条合并后的问题，优先保留有依据的质疑。
-  for(const job of tasks(raw.invites)){
-    if(!checks.some(j=>j.role===job.role))checks.push(job)
+  next():Job|undefined{
+    if(!this.pending.length)return
+    let job:Job
+    if(this.run.strategy==='round-robin'){
+      const role=experts[this.cursor++%experts.length]
+      const index=this.pending.findIndex(j=>j.role===role)
+      if(index<0){
+        const task='根据目前的讨论，检查你的专业范围内有无遗漏。'
+        const step:Step={role,task,kind:'work',state:'queued',explanation:'固定轮询'}
+        this.run.steps.push(step)
+        job={role,task,from:'editor',steps:[step],priority:0}
+      }else job=this.pending.splice(index,1)[0]
+    }else job=this.pending.sort((a,b)=>b.priority-a.priority).shift()!
+    for(const s of job.steps)s.state='active'
+    return job
   }
-  return checks
+  defer(s:Step,reason:string){
+    s.state='open';s.explanation=reason;this.unresolved.add(s.task)
+  }
+  finish(job:Job,response:number|undefined,evidenceIds:string[],reason:string,open=false){
+    for(const s of job.steps){
+      s.response=response;s.evidenceIds=evidenceIds
+      if(open||response===undefined&&s.kind==='challenge')this.defer(s,reason)
+      else {s.state=response===undefined?'skipped':'answered';s.explanation=reason}
+    }
+  }
+  stop(reason:string){
+    for(const j of this.pending.splice(0))for(const s of j.steps)this.defer(s,reason)
+  }
 }

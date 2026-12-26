@@ -1,40 +1,28 @@
-import {setTimeout as wait} from 'node:timers/promises'
+import {CampusPool,CapacityError} from './campus.ts'
 import { modelReceipt } from './usage.ts'
 export class ContextLimitError extends Error {}
+export {CapacityError}
 /** 唯一模型入口。默认完全离线，只有显式启用才调用；不回显响应体、模型凭证或推理字段。 */
-export class CapacityError extends Error {}
 const ecnu='https://chat.ecnu.edu.cn'
+const single=new CampusPool(1)
+const pair=new CampusPool(2)
+function campusKeys(){
+  return [...new Set([process.env.WC_LLM_KEY,process.env.WC_ECNU_KEY_2]
+    .map(value=>value?.trim()??'').filter(Boolean))]
+}
 export function modelEnabled(): boolean {
   const env=process.env
   if(env.WC_LLM!=='1')return false
   if(env.WC_LLM_URL)return Boolean(env.WC_LLM_KEY?.trim())
   // 配置缺失时不能把自定义密钥或学校模型名发给默认服务。
-  return !env.WC_LLM_KEY?.trim()&&!env.WC_LLM_MODEL?.startsWith('ecnu-')&&Boolean(env.DEEPSEEK_API_KEY?.trim())
+  return !campusKeys().length&&!env.WC_LLM_MODEL?.startsWith('ecnu-')&&Boolean(env.DEEPSEEK_API_KEY?.trim())
 }
 export function modelLabel(){
   if(!modelEnabled())return
   const name=process.env.WC_LLM_MODEL||'deepseek-flash'
   if(!process.env.WC_LLM_URL)return 'DeepSeek · '+name
-  return (process.env.WC_LLM_URL.startsWith(ecnu+'/')?'华东师大':'自定义模型')+' · '+name
-}
-
-// 晨会、日报和研究室共用一个校内队列。只对临时拥塞重试，不切换供应商。
-let tail=Promise.resolve()
-async function campusRequest<T>(job:()=>Promise<T>,signal?:AbortSignal){
-  const previous=tail
-  let unlock!:()=>void
-  tail=new Promise<void>(resolve=>{unlock=resolve})
-  await previous
-  try{
-    for(let attempt=0;;attempt++){
-      signal?.throwIfAborted()
-      try{return await job()}
-      catch(e){
-        if(!(e instanceof CapacityError)||attempt>=5)throw e
-        await wait(2000*2**attempt+Math.random()*800,undefined,{signal})
-      }
-    }
-  }finally{unlock()}
+  if(!process.env.WC_LLM_URL.startsWith(ecnu+'/'))return '自定义模型 · '+name
+  return '华东师大 · '+name+(campusKeys().length===2?' · 双账号':'')
 }
 
 export type ToolCall = {id:string; type:'function'; function:{name:string; arguments:string}}
@@ -54,10 +42,10 @@ async function send(messages:Turn[],tools:object[],effort:'high'|'max'|'off',jso
   const supportsThinking=official||campus&&process.env.WC_LLM_MODEL==='ecnu-max'
   const thinking = supportsThinking && effort!=='off' && process.env.WC_THINKING!=='0'
   const token=(process.env.WC_LLM_URL?process.env.WC_LLM_KEY:process.env.DEEPSEEK_API_KEY)!.trim()
-  const request=async()=>{
+  const request=async(credential:string)=>{
     const res = await fetch(url, {
       method: 'POST', redirect: 'error', signal: AbortSignal.any([AbortSignal.timeout(900_000),...(signal?[signal]:[])]),
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + credential },
       body: JSON.stringify({
         model: process.env.WC_LLM_MODEL || 'deepseek-flash',
         messages, ...(tools.length ? {tools} : jsonOnly?{response_format:{type:'json_object'}}:{}),
@@ -67,7 +55,7 @@ async function send(messages:Turn[],tools:object[],effort:'high'|'max'|'off',jso
     })
     if(campus&&(res.status===429||res.status===503)){
       await res.body?.cancel()
-      throw new CapacityError('校内模型服务繁忙或额度受限，稍后可继续研究。')
+      throw new CapacityError(res.status,res.headers.get('retry-after'))
     }
     if (!res.ok) {
       const code=res.status===400?await res.json().catch(()=>null) as {error?:{code?:string;message?:string}}|null:null
@@ -81,7 +69,9 @@ async function send(messages:Turn[],tools:object[],effort:'high'|'max'|'off',jso
     modelReceipt(out?.usage,url.hostname==='api.deepseek.com' && (process.env.WC_LLM_MODEL || 'deepseek-flash')==='deepseek-flash',thinking,observed)
     return out
   }
-  const out=await (campus?campusRequest(request,signal):request()).catch(error=>{modelReceipt(undefined,false);throw error})
+  const keys=campus?campusKeys():[token]
+  const pool=keys.length===2?pair:single
+  const out=await (campus?pool.run(i=>request(keys[i]),signal):request(token)).catch(error=>{modelReceipt(undefined,false);throw error})
   if(out?.choices?.[0]?.finish_reason==='length')throw new ContextLimitError('输出达到模型容量，未采用截断稿')
   const message=out?.choices?.[0]?.message
   if (!message || (!message.tool_calls?.length && typeof message.content!=='string')) throw Error('模型未返回有效消息')

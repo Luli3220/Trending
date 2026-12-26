@@ -5,7 +5,7 @@ import {request} from './request.ts'
 import {Modal} from './Shared.tsx'
 
 export type FileTextInput={name:string;content:string;note?:string}
-export type Draft={text:string;audience:Audience;review?:Artifact;file?:FileTextInput}
+export type Draft={text:string;audience:Audience;review?:Artifact;replyTo?:number;quote?:string;file?:FileTextInput}
 const guidance={team:'主编分工，专家按需调查与复核',business:'核实消息、供应链与竞争对手动向',macro:'解读政策适用范围与影响路径',fundamental:'对比财务表现、拆解假设与测算',editor:'综合已有材料，梳理结论和分歧'}
 export function Composer({draft,set,send,busy,stop,working,available,home,demo,focusKey}:{
   draft:Draft;set:React.Dispatch<React.SetStateAction<Draft>>;send:()=>void;busy:boolean;stop?:()=>void;working?:boolean;available:boolean;home?:boolean;demo:boolean;focusKey:number
@@ -68,7 +68,9 @@ export function Composer({draft,set,send,busy,stop,working,available,home,demo,f
       {audiences.map(a=><button key={a} aria-pressed={who===a} onClick={()=>set(d=>({...d,audience:a,text:stripMentions(d.text)}))}>{names[a].replace('专家','')}</button>)}
     </div>}
     <div className="composer">
-      {review&&<div className="draft-file">复核《{review.title}》V{review.version}<button aria-label="取消复核" onClick={()=>set(d=>({...d,review:undefined,text:d.text.startsWith('请复核这份成果的关键假设')?'':d.text}))}><X size={15}/></button></div>}
+      {draft.quote&&<div className="draft-file"><span className="draft-context">{draft.quote}</span>
+        <button aria-label="取消引用" onClick={()=>set(d=>({...d,quote:undefined,replyTo:undefined}))}><X size={15}/></button></div>}
+      {review&&<div className="draft-file">复核《{review.title}》V{review.version}<button aria-label="取消复核" onClick={()=>set(d=>({...d,review:undefined,quote:undefined,text:d.text.startsWith('请复核这份成果的关键假设')?'':d.text}))}><X size={15}/></button></div>}
       {draft.file&&<div className="draft-file"><button onClick={()=>setEdit(true)}><FileText size={15}/>{draft.file.name}</button><button aria-label="移除附件" onClick={()=>set(d=>({...d,file:undefined}))}><X size={15}/></button></div>}
       {error&&<p role="alert">{error}</p>}
       <textarea aria-label="研究问题" ref={field} maxLength={8000} placeholder={working?'随时补充材料，或告诉团队要改变哪些条件…':home?'输入问题、粘贴新闻链接，或 @ 一位专家…':'继续提问、修改假设，或 @ 其他专家…'}

@@ -37,10 +37,12 @@ function Article({item,topic,cite,other}:{item:Artifact;topic:Topic;cite:Cite;ot
     <h3>{item.title}</h3>
     <p className="revision-note">{item.revision}</p>
     {item.check&&<details className="lab-check">
-      <summary>{item.check.corrected?'主编已修订并复核':'主编已复核'}{item.check.calculations.length?' · 查看 '+item.check.calculations.length+' 项验算':' · 查看核对说明'}</summary>
+      <summary>{item.check.corrected?'修订后 · ':''}{item.check.facts?.length?'已核对 '+item.check.facts.length+' 项事实依据':item.check.calculations.length?'算式已验算':'逻辑核对说明'}{item.check.calculations.length?' · '+item.check.calculations.length+' 项验算':''}</summary>
       <p>{item.check.note}</p>
+      {item.check.facts?.map((f,i)=><button key={i} className="checked-source" onClick={()=>cite(item.evidenceIds[f.source-1],f.claim)}>[{f.source}] {f.claim}</button>)}
+      {item.study?.open.map((q,i)=><p key={i}>待核实 · {q}</p>)}
       {item.check.calculations.map((c,i)=><div key={i}><span>{c.label}</span><code>{c.expression} ≈ {c.result}</code></div>)}
-      <small>按本稿假设检查算式与结论，原始数据请对照文末引用。</small>
+      <small>仅覆盖列出的项目。点击事实依据可查看原文。</small>
     </details>}
     <div className="lab-body">
       <Markdown remarkPlugins={[gfm]} skipHtml components={{
@@ -53,7 +55,7 @@ function Article({item,topic,cite,other}:{item:Artifact;topic:Topic;cite:Cite;ot
           return id?<button className="inline-source" onClick={()=>cite(id,item.markdown)}>[{n}]</button>:<>{children}</>
         },
         table:({children})=><div className="lab-table"><table>{children}</table></div>,
-      }}>{item.markdown.replace(/\[(\d+)\](?!\()/g,'[$1](#ref-$1)')}</Markdown>
+      }}>{item.markdown.replace(/\[E\d+\s+(第\s*\d+\s*页)\]/g,(_,p)=>'（'+p+'）'+(item.evidenceIds.length===1?'[1]':'')).replace(/\[(\d+)\](?!\()/g,'[$1](#ref-$1)')}</Markdown>
     </div>
     {rates.length>1&&<figure className="lab-graph">{rates.map((r,i)=><div key={i}>
       <span>{r.label}</span><div className={'change-track'+(signed?'':' unsigned')}><i className={r.percent<0?'loss':''}
@@ -65,7 +67,7 @@ function Article({item,topic,cite,other}:{item:Artifact;topic:Topic;cite:Cite;ot
   </article>
 }
 export function ArtifactDialog({topic,initial,close,cite,review}:{topic:Topic;initial:Artifact;close:()=>void;cite:Cite;review:Review}){
-  const versions=topic.artifacts.filter(a=>a.series===initial.series)
+  const versions=topic.artifacts.filter(a=>initial.series.startsWith('draft')?a.series===initial.series:!a.series.startsWith('draft'))
   const [id,setId]=useState(initial.id)
   const [other,setOther]=useState('')
   const [who,setWho]=useState<Audience>('team')
@@ -75,11 +77,11 @@ export function ArtifactDialog({topic,initial,close,cite,review}:{topic:Topic;in
   return <Modal title={compared?'版本对照':'研究成果'} close={close} variant="artifact">
     <div className="artifact-controls">
       <label>查看 <select value={id} onChange={e=>{setId(e.target.value);setOther('')}}>
-        {versions.map(v=><option value={v.id} key={v.id}>V{v.version} · {names[v.author]}</option>)}
+        {versions.map(v=><option value={v.id} key={v.id}>V{v.version} · {v.scenario?'情景':names[v.author]}</option>)}
       </select></label>
       {versions.length>1&&<label>对照 <select value={other} onChange={e=>setOther(e.target.value)}>
         <option value="">选择版本</option>
-        {versions.filter(v=>v.id!==id).map(v=><option value={v.id} key={v.id}>V{v.version} · {names[v.author]}</option>)}
+        {versions.filter(v=>v.id!==id).map(v=><option value={v.id} key={v.id}>V{v.version} · {v.scenario?'情景':names[v.author]}</option>)}
       </select></label>}
       {parent&&!other&&<button className="link" onClick={()=>setOther(parent.id)}>与 V{parent.version} 对比</button>}
     </div>

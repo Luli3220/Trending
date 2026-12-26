@@ -1,4 +1,4 @@
-import { experts, type Expert, type Report, type Security } from './contracts.ts'
+import { experts, type Expert, type Strategy, type Report, type Security } from './contracts.ts'
 import type { Usage } from './server/usage.ts'
 
 export type Author = Expert | 'editor'
@@ -47,13 +47,41 @@ export interface Study {
   open:string[]
   changes:string[]
 }
+export type Intent='question'|'lead'|'scenario'|'research'|'review'
+export interface Step {
+  role:Author
+  task:string
+  kind:'plan'|'work'|'question'|'challenge'|'audit'|'revise'|'final'|'solo'|'followup'
+  state:'queued'|'active'|'answered'|'open'|'skipped'|'cancelled'|'merged'
+  source?:number
+  targetEntry?:number
+  targetVersion?:string
+  response?:number
+  evidenceIds?:string[]
+  explanation?:string
+}
+export interface Run {
+  start:number
+  strategy:Strategy
+  startedAt:string
+  finishedAt?:string
+  steps:Step[]
+  reason?:string
+  calls:number
+  tools:number
+  usage:Usage
+}
 export interface EditorialCheck {
+  facts?:{claim:string;source:number}[]
   note:string
-  calculations:{label:string;expression:string;result:string}[]
+  calculations:{label:string;expression:string;result:string;claim?:string}[]
   corrected:boolean
 }
 export interface Artifact {
   check?:EditorialCheck
+  study?:Study
+  conclusion?:string
+  scenario?:boolean
   id:string
   series:string
   version:number
@@ -71,6 +99,9 @@ export interface Entry {
   text:string
   at:string
   audience?:Audience
+  intent?:Intent
+  quote?:string
+  reuse?:string
   target?:Author
   replyTo?:number
   assignments?:{role:Expert;task:string}[]
@@ -91,6 +122,9 @@ export interface TopicMeta {
 }
 export interface Topic extends TopicMeta {
   serial:number
+  current?:string
+  baseStudy?:Study
+  runs?:Run[]
   audience:Audience
   holdings:Security[]
   origin?:Origin
@@ -101,4 +135,8 @@ export interface Topic extends TopicMeta {
   progress:string
   pendingTools?:Entry['tools']
   usage?:Usage
+}
+
+export function currentResult(t:Topic){
+  return t.artifacts.find(a=>a.id===t.current)??t.artifacts.findLast(a=>a.series==='main')
 }

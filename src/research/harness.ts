@@ -13,6 +13,9 @@ export type Options = {
   onTool?:()=>void
   progress?:(message:string)=>void
   strategy?:Strategy
+  studioBudget?:{calls?:number;tools?:number;ms?:number}
+  beforeRequest?:(phase:unknown)=>void
+  toolsRemaining?:()=>number
   limits?:Partial<Record<Phase,number>>
   audit?:(h:Harness)=>void
 }
@@ -105,7 +108,9 @@ export class Session {
   stage:Phase
   rows:Evidence[]
   private remaining:number
-  constructor(h:Harness,role:Actor,stage:Phase,rows:Evidence[],toolsEnabled=true){
+  private readOnly:boolean
+  constructor(h:Harness,role:Actor,stage:Phase,rows:Evidence[],toolsEnabled:boolean|'read'=true){
+    this.readOnly=toolsEnabled==='read'
     this.harness=h
     this.role=role
     this.stage=stage
@@ -157,12 +162,12 @@ export class Session {
   private async execute(call:ToolCall) {
     const {role,stage,harness:h}=this
     const log:SearchLog={sequence:h.nextSequence(),role,stage,tool:call.function.name,query:'',purpose:'',ids:[],status:'未执行'}
-    if(this.remaining--<=0)return {error:'本次调查已到上限，请据已有材料交付'}
+    if(this.remaining--<=0||(h.options.toolsRemaining?.()??1)<=0)return {error:'本次调查已到上限，请据已有材料交付'}
     h.logs.push(log)
     log.status='正在查询'
     try {
       const args=object(JSON.parse(call.function.arguments))
-      if(call.function.name==='search'&&typeof args.query==='string'){
+      if(!this.readOnly&&call.function.name==='search'&&typeof args.query==='string'){
         log.purpose=typeof args.purpose==='string'?args.purpose.slice(0,150):'搜索公开资料'
         const {rows,cache}=await h.lookup(args.query)
         log.query=args.query
@@ -207,12 +212,14 @@ export class Session {
     const attempts=stage==='editor'?4:3
     while(attempt<attempts){
       h.options.signal?.throwIfAborted()
+      h.options.beforeRequest?.(context.phase)
+      this.remaining=Math.min(this.remaining,h.options.toolsRemaining?.()??this.remaining)
       let draft:unknown
       try{
         if(h.options.complete){
           draft=await h.options.complete(system,JSON.stringify({...packet,correction}),effort==='off'?'high':effort)
         }else{
-          const available=this.remaining<=0?[]:h.search?tools:this.rows.length?[tools[1]]:[]
+          const available=this.remaining<=0?[]:h.search&&!this.readOnly?tools:this.rows.length?[tools[1]]:[]
           const answer=await (h.options.chat??chat)(messages,available,effort,h.options.signal)
           h.options.signal?.throwIfAborted()
           if(answer.tool_calls?.length){
@@ -260,6 +267,12 @@ export class Session {
       catch(error){
         const feedback=error instanceof Error?error.message.slice(0,900):'请复核引用'
         h.warnings.push(labels[role]+'第'+(++attempt)+'稿退修 · '+feedback)
+        if(context.phase==='audit'){
+          // 重试从原始候选稿开始，避免把格式错误的验算回复误当作待审文稿。
+          correction={feedback,task:'仅修复你自己的核对记录格式。审查对象始终是 draft 正文，不要将本条提示或返回格式视为稿件问题。'}
+          messages.splice(0,messages.length,{role:'system',content:system},{role:'user',content:JSON.stringify({...packet,correction})})
+          continue
+        }
         correction={feedback,priorDraft:draft,task:attempt===attempts-1?
           '最后一次校对。删去未获证据支持的具体数字与推断，保留有依据的事实及影响。只用有效编号，提交完整 JSON。':
           '请核对依据，修正后重新提交完整 JSON。'}
