@@ -8,11 +8,14 @@ import { Daily, ResearchProcess } from './Daily.tsx'
 import { Modal } from './Shared.tsx'
 import './style.css'
 import './edition.css'
+import {Studio} from './Studio.tsx'
+import {request} from './request.ts'
+import './studio.css'
 
 
-const pages = { daily: '今日', archive: '往期', manage: '我的公司' }
-const titles = { daily: '研究日报', archive: '往期日报', manage: '我的公司' }
-type Page = keyof typeof pages
+const pages = { daily: '今日', lab:'研究室', manage: '我的公司' }
+const titles = { daily: '研究日报', lab:'研究室', archive: '往期日报', manage: '我的公司' }
+type Page = keyof typeof titles
 const route = () => location.hash.slice(1) || 'daily'
 const change = (page: string) => { location.hash = page }
 const manage = () => change('manage')
@@ -20,23 +23,6 @@ const latest = () => change('daily')
 const archive = () => change('archive')
 function symbols(list: Security[]) {
   return list.map(s => s.symbol+'|'+(s.group??'held')).sort().join(',')
-}
-
-async function request<T>(url: string, method = 'GET', body?: object): Promise<T> {
-  let res: Response
-  try {
-    res = await fetch('/api/' + url, {
-      method,
-      cache: 'no-store',
-      headers: body ? { 'Content-Type': 'application/json' } : undefined,
-      body: body ? JSON.stringify(body) : undefined,
-    })
-  } catch {
-    throw new Error('暂时无法连接本地服务，请检查服务是否运行。')
-  }
-  const data = await res.json().catch(() => null)
-  if (!res.ok || !data) throw new Error(data?.error || '服务暂时不可用，请稍后重试。')
-  return data as T
 }
 
 function ArchivedReport({ id,app }: { id:string;app:AppState }) {
@@ -50,7 +36,7 @@ function ArchivedReport({ id,app }: { id:string;app:AppState }) {
     return () => { active = false }
   }, [id])
   if (error) return <div className="empty"><p>{error}</p><button className="secondary" onClick={archive}>返回历史日报</button></div>
-  return report ? <Daily canAsk={app.apiVersion===4&&app.modelEnabled} canSearch={app.searchEnabled} report={report} manage={manage} goBack={archive} backToToday={latest}/> : <Loading/>
+  return report ? <Daily report={report} manage={manage} goBack={archive} backToToday={latest}/> : <Loading/>
 }
 
 function Loading() {
@@ -70,7 +56,7 @@ function App() {
   const requestId = useRef(0)
   const locked = useRef(false)
   const archiveId = hash.startsWith('archive/') ? hash.slice(8) : ''
-  const page: Page = archiveId || hash === 'archive' ? 'archive' : hash === 'manage' ? 'manage' : 'daily'
+  const page: Page = hash==='lab'||hash.startsWith('lab/')?'lab':archiveId || hash === 'archive' ? 'archive' : hash === 'manage' ? 'manage' : 'daily'
   useEffect(() => {
     const onHash = () => {
       window.scrollTo(0,0)
@@ -145,7 +131,7 @@ function App() {
     <div className="empty"><p role="alert" className="startup-error">{error}</p><button className="secondary" onClick={() => void refresh(true)}>重新连接</button></div> : <Loading/>}</main>
 
   const generating = writing === 'reports' || app.busy
-  const outdated=app.apiVersion!==4
+  const outdated=app.apiVersion!==5
   const disabled = outdated || !!writing || app.busy
   const report = app.latest
   const changed = report && symbols(report.holdings) !== symbols(app.holdings)
@@ -160,11 +146,11 @@ function App() {
       <div className="page topbar-inner">
         <a href="#daily" className="brand-link" aria-label="望潮首页"><Brand/></a>
         <nav aria-label="主导航">
-          {(Object.keys(pages) as Page[]).map(p => <a key={p} href={'#'+p} aria-current={p === page ? 'page' : undefined}>{pages[p]}</a>)}
+          {(Object.keys(pages) as (keyof typeof pages)[]).map(p => <a key={p} href={'#'+p} aria-current={p === (page==='archive'?'daily':page) ? 'page' : undefined}>{pages[p]}</a>)}
         </nav>
         <div className="top-tools">
           <button className={'mode '+app.mode} onClick={() => setInfo(true)}><span/>{app.mode === 'demo' ? '演示模式' : app.modelEnabled&&app.searchEnabled?'在线研究':'仅浏览'}</button>
-          {generationButton}
+          {page==='daily'&&<><a className="link archive-link" href="#archive">往期日报</a>{generationButton}</>}
         </div>
       </div>
     </header>
@@ -180,8 +166,8 @@ function App() {
         {app.holdings.length > 0 ? <button className="link" disabled={disabled} onClick={generate}>按新组合重新研究</button>
           : <button className="link" onClick={manage}>添加公司</button>}
       </div>}
-      {page === 'daily' ? report ?
-        <Daily key={report.createdAt} report={report} manage={manage} backToToday={latest} schedule={app.schedule} canAsk={app.apiVersion===4&&app.modelEnabled} canSearch={app.searchEnabled}/> :
+      {page === 'lab'?outdated?null:<Studio key={hash} app={app} hash={hash}/>:page === 'daily' ? report ?
+        <Daily key={report.createdAt} report={report} manage={manage} backToToday={latest} schedule={app.schedule}/> :
         <div className="empty sheet first-run"><h2>{generating?'第一期日报正在研究':app.holdings.length ? '还没有今天的日报' : '先添加要跟踪的公司'}</h2>
           <p>{app.holdings.length?'三位专家会分头查企业动态、宏观政策和基本面，再由主编写成一份几分钟能读完的日报。':'持有和关注的公司都会进入每天的研究。'}</p>
           {!generating&&(app.holdings.length ? generationButton : <button className="primary" onClick={manage}>添加公司</button>)}
@@ -197,7 +183,8 @@ function App() {
     {toast && <div className="toast" role="status"><Check size={15}/>{toast}</div>}
     {info && <Modal title="当前研究环境" close={() => setInfo(false)}>
       <p>{app.mode === 'demo' ? '现在用的是虚构资料，只演示阅读方式。数字、事件和公告都是示例。' : '研究时，公司名单和分组会发给配置的模型。三位专家各自检索公开资料、相互复核，再由主编成稿。'}</p>
-      <p>{app.modelEnabled ? '模型已开启，每次研究和追问都会消耗 API 额度。' : '没有启用模型，只能看演示样稿和旧日报。'}</p>
+      {app.modelLabel&&<p>模型服务　{app.modelLabel}<br/>联网搜索与网页读取　{app.searchEnabled?'DeepSeek':'未启用'}</p>}
+      <p>{app.modelEnabled?'研究问题和附件文字会发给模型。模型与搜索分别消耗各自的 API 额度。':app.mode==='demo'?'演示研究室仅使用虚构案例。':'未启用模型，可查阅已有记录。'}</p>
       <p>同一天重新研究会替换当期。定时日报只在本地服务运行时执行。</p>
       <div className="button-row"><button className="secondary" onClick={()=>{setInfo(false);manage()}}>管理公司</button></div>
     </Modal>}

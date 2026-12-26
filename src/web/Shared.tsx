@@ -37,7 +37,7 @@ export function RoleIcon({ role, small = false }: { role: Message['role']; small
 }
 
 export function Modal({ title, close, drawer = false, variant, children }: {
-  title: string; close: () => void; drawer?: boolean; variant?:'source'|'meeting'; children: React.ReactNode
+  title: string; close: () => void; drawer?: boolean; variant?:'source'|'meeting'|'artifact'; children: React.ReactNode
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const id = useId()

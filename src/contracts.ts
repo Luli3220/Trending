@@ -29,6 +29,7 @@ export interface Security {
 export interface Evidence {
   id: string
   kind: 'policy' | 'filing' | 'quote' | 'industry' | 'community' | 'news'
+  supplied?:boolean
   excerptOnly?:boolean
   symbols: string[] // 关联的证券，空数组表示公共行业信息
   title: string
@@ -134,6 +135,7 @@ export interface AppState {
   latest: Report | null
   mode: SourceMode
   modelEnabled: boolean
+  modelLabel?:string
   searchEnabled?:boolean
   schedule: { enabled: boolean; time: string } // 北京时间 HH:mm，进程启动期间执行
   lastFailure?:string

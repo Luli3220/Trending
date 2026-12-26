@@ -1,5 +1,5 @@
 import type {Evidence, Expert, Phase, ResearchInput, ResearchResult, SearchLog, Strategy} from '../contracts.ts'
-import {chat, ContextLimitError, parseJSON, type Chat, type Turn, type ToolCall, type completeJSON} from '../server/model.ts'
+import {chat, CapacityError, ContextLimitError, parseJSON, type Chat, type Turn, type ToolCall, type completeJSON} from '../server/model.ts'
 import {readWeb, webSearch, searchEnabled} from '../server/search.ts'
 import {focus, editorSkill, crossSkill, independentSkill, searchSkill} from './skills.ts'
 import {protocol} from './protocol.ts'
@@ -9,6 +9,8 @@ export type Options = {
   chat?:Chat
   search?:typeof webSearch|null
   read?:typeof readWeb
+  signal?:AbortSignal
+  onTool?:()=>void
   progress?:(message:string)=>void
   strategy?:Strategy
   limits?:Partial<Record<Phase,number>>
@@ -68,12 +70,16 @@ export class Harness {
     }
     return [...found]
   }
+  reuse(query:string,ids:string[]){
+    const rows=this.rows.filter(row=>ids.includes(row.id))
+    if(rows.length)this.searches.set(query.trim().replace(/\s+/g,' ').toLowerCase(),Promise.resolve(rows))
+  }
   async lookup(query:string){
     const key=query.trim().replace(/\s+/g,' ').toLowerCase()
     if(!this.search||!key||key.length>500||/https?:\/\/|sk-[\w-]{10,}|[\w.-]+@[\w.-]+\.\w+|[\u0000-\u001f]/i.test(query))throw Error()
     const cached=this.searches.get(key)
     if(cached)return {rows:await cached,cache:true}
-    const job=this.search(query).then(list=>this.add(list.slice(0,5)))
+    const job=this.search(query,this.options.signal).then(list=>this.add(list.slice(0,5)))
     this.searches.set(key,job)
     try{return {rows:await job,cache:false}}catch(e){this.searches.delete(key);throw e}
   }
@@ -82,7 +88,7 @@ export class Harness {
     if(!this.search||!row.url)throw Error()
     let job=this.pages.get(row.id)
     if(!job){
-      job=(this.options.read??readWeb)(row)
+      job=(this.options.read??readWeb)(row,this.options.signal)
       this.pages.set(row.id,job)
     }
     try{
@@ -99,12 +105,12 @@ export class Session {
   stage:Phase
   rows:Evidence[]
   private remaining:number
-  constructor(h:Harness,role:Actor,stage:Phase,rows:Evidence[]){
+  constructor(h:Harness,role:Actor,stage:Phase,rows:Evidence[],toolsEnabled=true){
     this.harness=h
     this.role=role
     this.stage=stage
     this.rows=[...rows]
-    this.remaining=Math.min(budgets[stage],h.options.limits?.[stage]??budgets[stage])
+    this.remaining=toolsEnabled?Math.min(budgets[stage],h.options.limits?.[stage]??budgets[stage]):0
   }
   code(id:string) {
     const i=this.rows.findIndex(e=>e.id===id)
@@ -144,15 +150,15 @@ export class Session {
     return {summary,full,evidenceIds}
   }
   private describe(row:Evidence,limit:number) {
-    return {id:this.code(row.id),title:row.title,source:row.source,publishedAt:time(row.publishedAt),url:row.url,
+    return {id:this.code(row.id),title:row.title,source:row.source,publishedAt:row.supplied?'用户提交，发布时间待核实':time(row.publishedAt),url:row.url,
       excerptOnly:row.excerptOnly,text:row.text.slice(0,limit),document:row.body?.text.slice(0,limit),
       length:(row.body?.text??row.text).length}
   }
   private async execute(call:ToolCall) {
     const {role,stage,harness:h}=this
     const log:SearchLog={sequence:h.nextSequence(),role,stage,tool:call.function.name,query:'',purpose:'',ids:[],status:'未执行'}
+    if(this.remaining--<=0)return {error:'本次调查已到上限，请据已有材料交付'}
     h.logs.push(log)
-    if(this.remaining--<=0)return {error:log.status='本次调查已到上限，请据已有材料交付'}
     log.status='正在查询'
     try {
       const args=object(JSON.parse(call.function.arguments))
@@ -185,10 +191,10 @@ export class Session {
     log.status='工具不可用或参数无效'
     return {error:log.status}
   }
-  async run<T>(context:Obj,parse:(v:Obj)=>T):Promise<T>{
+  async run<T>(context:Obj,parse:(v:Obj)=>T,instruction?:string):Promise<T>{
     const {role,stage,harness:h}=this
     const {date,asOf,holdings}=h.input
-    const system=[role==='editor'?editorSkill:focus[role],h.search?searchSkill:'',
+    const system=instruction??[role==='editor'?editorSkill:focus[role],h.search?searchSkill:'',
       stage==='independent'?independentSkill:stage==='discussion'?crossSkill:'',protocol(stage)].filter(Boolean).join('\n\n')
     const limit=Math.max(120,Math.min(6000,Math.floor(18000/Math.max(1,this.rows.length))))
     const cited=new Set(Array.isArray(context.sections)?context.sections.flatMap(s=>s.evidenceIds):[])
@@ -200,26 +206,32 @@ export class Session {
     let correction:Obj|undefined,attempt=0
     const attempts=stage==='editor'?4:3
     while(attempt<attempts){
+      h.options.signal?.throwIfAborted()
       let draft:unknown
       try{
         if(h.options.complete){
           draft=await h.options.complete(system,JSON.stringify({...packet,correction}),effort==='off'?'high':effort)
         }else{
           const available=this.remaining<=0?[]:h.search?tools:this.rows.length?[tools[1]]:[]
-          const answer=await (h.options.chat??chat)(messages,available,effort)
+          const answer=await (h.options.chat??chat)(messages,available,effort,h.options.signal)
+          h.options.signal?.throwIfAborted()
           if(answer.tool_calls?.length){
             if(!available.length||answer.tool_calls.length>20)throw Error('无效工具调用')
             // 同一轮推理字段只随原会话回传，绝不写入报告、进度或日志。
             messages.push(answer)
             for(const call of answer.tool_calls){
+              h.options.signal?.throwIfAborted()
+              const logCount=h.logs.length
               const output=await this.execute(call)
+              h.options.signal?.throwIfAborted()
+              if(h.logs.length>logCount)h.options.onTool?.()
               messages.push({role:'tool',tool_call_id:call.id,content:JSON.stringify(output)})
             }
             if(this.remaining<=0){
               // 结束工具循环。让最终请求只接收工具产物，避免模型在无工具时继续输出调用标记。
               const results=messages.filter(m=>m.role==='tool').map(m=>JSON.parse(m.content!))
               messages.splice(0,messages.length,
-                {role:'system',content:[role==='editor'?editorSkill:focus[role],protocol(stage)].join('\n')},
+                {role:'system',content:instruction??[role==='editor'?editorSkill:focus[role],protocol(stage)].join('\n')},
                 {role:'user',content:JSON.stringify({...packet,results,correction,task:'调查已结束。根据现有资料提交最终 JSON。'})})
             }
             continue
@@ -227,6 +239,7 @@ export class Session {
           draft=parseJSON(answer.content??'')
         }
       }catch(e){
+        if(e instanceof CapacityError)throw e
         if(e instanceof ContextLimitError){
           if(effort==='off'||!e.message.startsWith('输出'))throw e
           h.warnings.push(labels[role]+'首稿超过输出容量，已舍弃并请求精简重写')
@@ -242,6 +255,7 @@ export class Session {
         messages.push({role:'user',content:'请返回符合协议的完整 JSON 对象。'})
         continue
       }
+      h.options.signal?.throwIfAborted()
       try{return parse(object(draft))}
       catch(error){
         const feedback=error instanceof Error?error.message.slice(0,900):'请复核引用'

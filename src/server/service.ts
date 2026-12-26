@@ -6,13 +6,13 @@ import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { AppState, Report, ReportMeta, SourceMode } from '../contracts.ts'
 import { askAnalyst, runResearch } from '../research/index.ts'
-import { modelEnabled, ContextLimitError } from './model.ts'
+import { modelEnabled, modelLabel, ContextLimitError } from './model.ts'
 import { searchEnabled,webSearch } from './search.ts'
 
-export class AppError extends Error {
-  readonly status: number
-  constructor(status: number, message: string) { super(message); this.status = status }
-}
+import {AppError} from './error.ts'
+import {Studio} from './studio.ts'
+import type {Options} from '../research/harness.ts'
+export {AppError}
 
 export function cnTime(now: Date) {
   const iso = new Date(now.getTime()+8*3600_000).toISOString()
@@ -41,6 +41,7 @@ const schema = `
 
 /** 本地单用户服务，owner 由服务端指定。访问条件保留 owner 和数据模式。 */
 export class Workspace {
+  studio:Studio
   private db: DatabaseSync
   private owner: string
   private mode: SourceMode
@@ -62,7 +63,7 @@ export class Workspace {
   private research: typeof runResearch
 
   constructor(db: DatabaseSync, mode: SourceMode, options: {
-    owner?: string; clock?: () => Date; research?: typeof runResearch; seed?: boolean
+    owner?: string; clock?: () => Date; research?: typeof runResearch; seed?: boolean; studio?:Options
   } = {}) {
     this.db = db
     this.mode = mode
@@ -75,6 +76,8 @@ export class Workspace {
     this.research = options.research ?? runResearch
     db.exec(schema)
     this.portfolio=new Portfolio(db,this.owner,mode,options.seed??mode==='demo')
+    this.studio=new Studio({db,mode,owner:this.owner,now:()=>this.clock().toISOString(),
+      holdings:()=>this.portfolio.list(),report:id=>this.report(id),options:options.studio??{}})
     const legacy=db.prepare('SELECT time,enabled FROM app_schedule WHERE owner=? AND mode=?')
       .get(this.owner,this.scheduleKey.slice('daily-v3:'.length))
     db.prepare('INSERT OR IGNORE INTO app_schedule VALUES (?,?,?,?)')
@@ -117,7 +120,7 @@ export class Workspace {
     const reports = this.db.prepare('SELECT id,date,createdAt,headline,mode FROM app_reports WHERE owner=? AND mode=? ORDER BY date DESC')
       .all(this.owner,this.mode) as unknown as ReportMeta[]
     return {
-      apiVersion:4,
+      apiVersion:5,modelLabel:this.mode==='live'?modelLabel():undefined,
       catalog:suggestions,holdings:this.portfolio.list(),schedule:this.schedule(),busy:this.busy,
       lastFailure:this.lastFailure,modelEnabled:this.mode==='live'&&modelEnabled(),searchEnabled:this.mode==='live'&&searchEnabled(), reports, mode:this.mode,
       latest:reports[0] ? this.report(reports[0].id) : null,

@@ -25,7 +25,7 @@ async function download(url:string, signal:AbortSignal) {
   if (bytes.toString('ascii',0,5)==='%PDF-') return bytes
 }
 
-function parse(bytes: Uint8Array,signal:AbortSignal) {
+export function parse(bytes: Uint8Array,signal:AbortSignal) {
   signal.throwIfAborted()
   return new Promise<Document|null>(resolve=>{
     const worker=new Worker(new URL('./pdf-reader.ts',import.meta.url),{

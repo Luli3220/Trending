@@ -1,8 +1,7 @@
 import React, { useState } from 'react'
-import {
-  ChevronDown, LoaderCircle,
-} from 'lucide-react'
-import {articleGroups,citedSources,emptyChapter,type Evidence,type Message,type Report,type ReportSection,type ResearchTrace,type SearchLog} from '../contracts.ts'
+import { ChevronDown } from 'lucide-react'
+import {labLink} from '../studio.ts'
+import {articleGroups,citedSources,emptyChapter,type Evidence,type Message,type Report,type ResearchTrace,type SearchLog} from '../contracts.ts'
 import {excerpt} from './excerpt.ts'
 import { actionNames, Modal, roles, when } from './Shared.tsx'
 
@@ -25,8 +24,8 @@ function Citations({ ids, report, openSource, context }: References & { ids: str
   </span>
 }
 
-function SourceModal({ report, selected, close,context='' }: {
-  report: ResearchTrace; selected: number; close: () => void; context?:string
+export function SourceModal({ report, selected, close,context='' }: {
+  report: Pick<ResearchTrace,"evidence">; selected: number; close: () => void; context?:string
 }) {
   // 生成中材料会随主编定稿重新排序，始终锁定点击时的原件。
   const [item]=useState(()=>report.evidence[selected])
@@ -34,9 +33,9 @@ function SourceModal({ report, selected, close,context='' }: {
   if(!item)return null
   const url=item.mode==='live'&&item.url&&/^https?:\/\//i.test(item.url)?item.url:undefined
   return <Modal title={item.title} close={close} variant="source">
-    <p className="source-passage">{passage||'未取得原文内容。'}</p>
+    <p className="source-passage">{item.supplied&&!item.url?item.text:passage||'未取得原文内容。'}</p>
     <div className="source-footer">
-      <small>{host(item)}，{when(item.publishedAt,'calendar').split(' · ')[0]}</small>
+      <small>{host(item)}，{item.supplied&&!item.url?when(item.fetchedAt)+' 提交':item.supplied?'用户提供 · 发布日期待核实':when(item.publishedAt,'calendar').split(' · ')[0]}</small>
       {url&&<a className="link" href={url} target="_blank" rel="noreferrer">查看原文</a>}
     </div>
   </Modal>
@@ -57,6 +56,7 @@ function Remark({ msg, report, openSource }: References & { msg: Message }) {
       {tag&&<em>{tag}</em>}</header>
     <p className="remark-summary">{msg.summary}</p>
     {msg.request&&<p className="remark-request">{msg.request}</p>}
+    {'id' in report&&<a className="link studio-link" href={labLink(report as Report,'message',report.messages.indexOf(msg))}>就这条发言追问</a>}
     {open&&<>
       {original&&msg.title&&<dl className="remark-diff"><div><dt>原稿</dt><dd>{original.title}</dd></div><div><dt>改稿</dt><dd>{msg.title}</dd></div></dl>}
       {detail&&<p className="remark-full">{detail}</p>}
@@ -124,6 +124,7 @@ export function ResearchProcess({report,close,status}:{report:ResearchTrace;clos
     {status&&<p className="notice" role="status">{status}</p>}
     {published?.mode==='demo'&&<p className="demo-caption">虚构案例，离线演示</p>}
     {tab==='晨会'&&<>
+      {published&&<a className="link studio-link" href={labLink(published,'meeting')}>加入讨论 · 在研究室继续晨会</a>}
       {line&&<p className="process-summary">{line}</p>}
       {!!report.meeting?.pending.length&&<div className="process-pending">
         {report.meeting.pending.map(id=><p key={id}>待核实：{report.messages.find(m=>m.id===id)?.summary}</p>)}</div>}
@@ -156,7 +157,7 @@ export function ResearchProcess({report,close,status}:{report:ResearchTrace;clos
       {published?<><h3 className="editor-headline">{published.headline}</h3>
         {published.insights?.map((p,i)=><details key={i} className="search-audit">
           <summary>{p.title||p.fact.slice(0,38)+'…'}</summary>
-          <p>{p.fact}</p>
+          <p>{p.fact}</p><a className="link" href={labLink(published,'point',i)}>讨论这个判断</a>
           <Citations report={report} openSource={openSource} context={p.fact} ids={p.evidenceIds}/>
           {report.messages.filter(m=>p.messageIds?.includes(m.id)).map(m=><p key={m.id}><strong>{roles[m.role].label}</strong>　{m.summary}</p>)}
         </details>)}
@@ -194,61 +195,13 @@ function Perspectives({report, openSource}: References) {
         </details>}
         {isOpen && extra && <p className="full-text">{extra}</p>}
         <div className="section-tools">
+          {'id' in report&&<a className="link" href={labLink(report as Report,'section',report.sections.indexOf(section))}>请专家复核</a>}
           <Citations ids={section.evidenceIds} report={report} openSource={openSource}/>
           <button className="link" onClick={toggle} aria-expanded={isOpen}>{isOpen ? '收起全文' : '展开全文'}</button>
         </div>
       </article>
     })}
   </section>
-}
-
-function Question({report,index:initial,close,canSearch}:References&{report:Report;index:number;close:()=>void;canSearch?:boolean}){
-  const [index,setIndex]=useState(initial)
-  const point=report.insights![index]
-  const suggested=report.sections.find(s=>point.messageIds?.includes(s.messageId??''))?.role??'fundamental'
-  const [role,setRole]=useState(report.sections.find(s=>s.role===suggested)?.role??report.sections[0]?.role??suggested)
-  const [web,setWeb]=useState(false)
-  const [ref,setRef]=useState<number|null>(null)
-  const [question,setQuestion]=useState('这个判断最容易被误读的地方是什么？什么新数据会改变它？')
-  const [answer,setAnswer]=useState<ReportSection & {extra:Evidence[];search:SearchLog[];warnings:string[]}>()
-  const [tokens,setTokens]=useState(0)
-  const [busy,setBusy]=useState(false)
-  const [error,setError]=useState('')
-  const context=answer?.extra?.length?{...report,evidence:report.evidence.concat(answer.extra)}:report
-  return <Modal title="追问" close={close} drawer>
-    <label className="question-pick">追问哪一段
-      <select className="pick-passage" value={index} disabled={busy} onChange={e=>{setIndex(Number(e.target.value));setAnswer(undefined);setError('')}}>
-        {report.insights!.map((p,i)=><option key={i} value={i}>{p.title||p.fact.slice(0,25)+(p.fact.length>25?'…':'')}</option>)}
-      </select></label>
-    <blockquote className="question-topic">{point.fact}</blockquote>
-    <form className="question" onSubmit={async event=>{
-      event.preventDefault()
-      if(busy)return
-      setBusy(true);setError('');setAnswer(undefined)
-      try{
-        const response=await fetch('/api/reports/'+report.id+'/ask',{method:'POST',headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({index,role,question,web,createdAt:report.createdAt})})
-        const data=await response.json()
-        if(!response.ok)throw Error(data.error)
-        setAnswer(data.answer);setTokens(data.usage.input+data.usage.output)
-      }catch(e){setError((e as Error).message)}finally{setBusy(false)}
-    }}>
-      <div className="question-roles segmented" role="group" aria-label="请哪位专家回答">{report.sections.map(s=><button key={s.role} disabled={busy} aria-pressed={s.role===role}
-        type="button" onClick={()=>{setRole(s.role);setAnswer(undefined)}}>{roles[s.role].label}</button>)}</div>
-      <label>想核对什么<textarea rows={4} value={question} disabled={busy} onChange={e=>{setQuestion(e.target.value);setAnswer(undefined)}}/></label>
-      {canSearch&&<label className="question-web"><input type="checkbox" checked={web} disabled={busy} onChange={e=>setWeb(e.target.checked)}/>允许联网补查</label>}
-      <small>{web?'专家会自拟检索词查看新材料，请勿输入隐私信息。':'只读本期已归档的材料。'}问题和材料会发给模型，可能产生费用；回答不改写日报。</small>
-      <button className="primary" disabled={busy||!question.trim()}>{busy?<><LoaderCircle className="spin" size={15}/>核对中</>:'提交追问'}</button>
-    </form>
-    {error&&<p className="question-error" role="alert">{error}</p>}
-    {answer&&<article className="question-result">
-      <p className="ed-kai">{roles[role].label}答</p>
-      <h3>{answer.summary}</h3><p>{additionalText(answer)}</p>
-      {!!answer.search?.length&&<ul className="question-search">{answer.search.map((x,i)=><li key={i}>{x.query}，{x.status}</li>)}</ul>}
-      {answer.warnings?.map((w,i)=><p className="ed-kai" key={i}>{w}</p>)}
-      <div className="section-tools"><Citations report={context} openSource={setRef} ids={answer.evidenceIds}/><small>{tokens} tokens</small></div></article>}
-    {ref!==null&&<SourceModal report={context} selected={ref} close={()=>setRef(null)}/>}
-  </Modal>
 }
 
 const warnPattern=/^第(\d+)段 · 建议核对原文中的 (.+)$/
@@ -328,9 +281,7 @@ function Rates({rates,report,openSource}:References&{rates:NonNullable<Report['i
   </div>)}</figure>
 }
 
-export function Daily({ report, manage, goBack, backToToday, schedule, canAsk, canSearch }: {
-  canSearch?:boolean
-  canAsk?:boolean
+export function Daily({ report, manage, goBack, backToToday, schedule }: {
   schedule?:{enabled:boolean;time:string}
   report: Report
   manage: () => void
@@ -338,7 +289,6 @@ export function Daily({ report, manage, goBack, backToToday, schedule, canAsk, c
   backToToday: () => void
 }) {
   const [discussion, setDiscussion] = useState(false)
-  const [asking,setAsking]=useState<number|null>(null)
   const [source, show] = useState<{index:number;context?:string}>()
   const setSource=(index:number,context?:string)=>show({index,context})
   const points=report.insights??[]
@@ -362,6 +312,7 @@ export function Daily({ report, manage, goBack, backToToday, schedule, canAsk, c
           {!!cited.length&&<span>{cited.length} 份引用</span>}
           <span className="ed-actions">
             <button className="link" aria-haspopup="dialog" onClick={()=>setDiscussion(true)}>晨会记录</button>
+            <a className="link" href={labLink(report,'daily')}>讨论本期</a>
             {report.author==='model'&&<a className="link" href={'/api/reports/'+encodeURIComponent(report.id)+'/original'} download>下载原稿</a>}
             <a className="link" href={'/api/reports/'+encodeURIComponent(report.id)+'/export'} download>导出日报</a>
           </span>
@@ -394,12 +345,12 @@ export function Daily({ report, manage, goBack, backToToday, schedule, canAsk, c
               const by=adopted(report,p.messageIds)
               const text=[p.fact,p.reading,p.caveat].filter(Boolean).join('')
               return <React.Fragment key={i}>
-                {i===0?<div className="ed-sec" id={'chapter-'+n}>{label}
-                  {canAsk&&<button className="link" onClick={()=>setAsking(index)}>追问</button>}</div>:<div/>}
+                {i===0?<div className="ed-sec" id={'chapter-'+n}>{label}</div>:<div/>}
                 <section className="ed-para">
                   {p.title&&<h3>{p.title}</h3>}
                   <p>{marked(text,terms)}<Sup {...refs} context={p.fact} ids={p.evidenceIds}/></p>
                   <Rates {...refs} rates={p.rates}/>
+                  <a className="link studio-link" href={labLink(report,'point',index)}>追问这一段</a>
                 </section>
                 <aside className="ed-note">
                   {!!terms.length&&<p className="ed-kai">待核：{terms.join('、')} 未在原文逐字匹配，请点编号对照。</p>}
@@ -427,7 +378,6 @@ export function Daily({ report, manage, goBack, backToToday, schedule, canAsk, c
         </div>
       </div>
     </article>
-    {asking!==null&&<Question canSearch={canSearch} report={report} openSource={setSource} index={asking} close={()=>setAsking(null)}/>}
     {discussion&&<ResearchProcess report={report} close={()=>setDiscussion(false)}/>}
     {source&&<SourceModal report={report} selected={source.index} context={source.context} close={()=>show(undefined)}/>}
   </>

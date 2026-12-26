@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { extname, resolve, sep } from 'node:path'
+import {extract} from './extract.ts'
 import { markdown,manuscript } from './export.ts'
 import { AppError, type Workspace } from './service.ts'
 
@@ -46,6 +47,19 @@ export function handler(ws: Workspace, staticRoot: string, dev?: DevServer) {
         if (req.headers['sec-fetch-site'] === 'cross-site') throw new AppError(403,'不允许跨站访问')
         if (path === '/api/progress' && method==='GET') return send(200,ws.progressState())
         if (path === '/api/state' && method === 'GET') return send(200,ws.state())
+        if(path==='/api/extract'&&method==='POST')return send(200,await extract(await body(req)))
+        if(path==='/api/topics'){
+          if(method==='GET')return send(200,ws.studio.list())
+          if(method==='POST')return send(202,ws.studio.send(await body(req)))
+        }
+        const topic=/^\/api\/topics\/([\da-f-]+)(?:\/(messages|stop|sources\/[^/]+))?$/.exec(path)
+        if(topic){
+          const [,id,action]=topic
+          if(!action&&method==='GET')return send(200,ws.studio.get(id,Number(new URL(req.url!,'http://localhost').searchParams.get('since'))))
+          if(action?.startsWith('sources/')&&method==='GET')return send(200,ws.studio.source(id,decodeURIComponent(action.slice(8))))
+          if(action==='messages'&&method==='POST')return send(202,ws.studio.send(await body(req),id))
+          if(action==='stop'&&method==='POST')return send(200,ws.studio.stop(id))
+        }
         const question=/^\/api\/reports\/([\da-f-]+)\/ask$/.exec(path)
         if(question && method==='POST')return send(200,await ws.ask(question[1],await body(req)))
         const reportMatch = /^\/api\/reports\/([\da-f-]+)(\/export|\/original)?$/.exec(path)

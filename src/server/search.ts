@@ -8,11 +8,12 @@ export function searchEnabled(): boolean {
     Boolean(process.env.DEEPSEEK_API_KEY?.trim())
 }
 
-export async function webSearch(query: string): Promise<Evidence[]> {
+const deadline=(signal?:AbortSignal,ms=45000)=>signal?AbortSignal.any([signal,AbortSignal.timeout(ms)]):AbortSignal.timeout(ms)
+export async function webSearch(query: string,signal?:AbortSignal): Promise<Evidence[]> {
   if (!searchEnabled() || !query.trim()) return []
   const body = await (async()=>{
     const res = await fetch('https://api.deepseek.com/v1/tools/search', {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(45_000),
+      method: 'POST', redirect: 'error', signal: deadline(signal),
       headers: { Authorization: 'Bearer ' + process.env.DEEPSEEK_API_KEY!.trim(), 'Content-Type':'application/json' },
       body: JSON.stringify({ query: query.trim(), count: 5, need_content:true }),
     })
@@ -48,19 +49,19 @@ export async function webSearch(query: string): Promise<Evidence[]> {
   return [...rows.values()]
 }
 
-function publicPage(url:URL) {
+export function publicPage(url:URL) {
   return url.protocol==='https:' && !url.username && !url.password && !url.port &&
     /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(url.hostname) && !/\.(?:localhost|local|internal)$/i.test(url.hostname)
 }
 
-// 只接受本次搜索命中的材料。除已验证的巨潮 PDF 路径外，本机不访问第三方网址。
-export async function readWeb(row:Evidence):Promise<Evidence> {
+// 接受搜索结果或研究室用户提供的公开 HTTPS 链接。除已验证的巨潮 PDF 路径外，本机不访问第三方网址。
+export async function readWeb(row:Evidence,signal?:AbortSignal):Promise<Evidence> {
   if(!searchEnabled()||row.mode!=='live'||!row.url||!publicPage(new URL(row.url)))throw Error('无法读取')
-  const file=await extractFiling(row,AbortSignal.timeout(15000))
+  const file=await extractFiling(row,deadline(signal,15000))
   if(file.body)return {...row,...file,kind:'filing',excerptOnly:false,source:'巨潮资讯 · PDF'}
   const content=await (async()=>{
     const res=await fetch('https://api.deepseek.com/v1/tools/fetch',{
-      method:'POST',redirect:'error',signal:AbortSignal.timeout(45000),
+      method:'POST',redirect:'error',signal:deadline(signal),
       headers:{Authorization:'Bearer '+process.env.DEEPSEEK_API_KEY!.trim(),'Content-Type':'application/json'},
       body:JSON.stringify({url:row.url})
     })
